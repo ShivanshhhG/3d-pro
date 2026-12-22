@@ -1,0 +1,8 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.5",
+  "Category": "Games",
+  "Modules": [
+    { "Name": "LastStand", "Type": "Runtime", "LoadingPhase": "Default" }
+  ]
+}
