@@ -10,20 +10,22 @@ if [[ ! -f "$build" || ! -d "$editor" ]]; then
     exit 1
 fi
 /bin/bash "$build" LastStandEditor Mac Development "-Project=$project" -WaitMutex
+style_stamp=Content/HarborGenerated/.cel-style
+style_inputs=$(cksum Tools/Materials.py Tools/CelShade.usf Tools/HarborInk.usf)
 market_ready() {
     local asset
-    for asset in Woodland Dunes Meadow Parkland HarborRain AvenueRain Tenement Masonry RidgeStone MetroRoad MetroWall Lacquer CurtainGlass Tide MarketLeaves BoulevardStone CrowdPaint CityTint CityMetal CityGlass CityGlow; do
+    for asset in Alloy CityTint CrowdPaint MarketLeaves HarborInk Woodland Dunes Meadow Parkland \
+        HarborRain AvenueRain Tenement Masonry RidgeStone MetroRoad MetroWall Lacquer CurtainGlass \
+        Tide BoulevardStone CityMetal CityGlass CityGlow WindowArt Eclipse Glass Lamp; do
         [[ -s "Content/HarborGenerated/$asset.uasset" ]] || return 1
     done
 }
-if [[ ! -f Content/HarborGenerated/.market-v5 ]] || ! market_ready; then
-    echo "Creating local armour, glass and storm materials..."
+if [[ ! -f "$style_stamp" || "$(<"$style_stamp")" != "$style_inputs" ]] || ! market_ready; then
+    echo "Building cel shading, outlines and city materials..."
     if "$editor/Contents/MacOS/UnrealEditor" "$project" -run=pythonscript \
         "-script=$PWD/Tools/Materials.py" -unattended -nop4 -nosplash -AllowCommandletRendering -stdout &&
-        [[ -f Content/HarborGenerated/MarketLeaves.uasset && -f Content/HarborGenerated/WindowArt.uasset && -f Content/HarborGenerated/BoulevardStone.uasset && -f Content/HarborGenerated/Eclipse.uasset && -f Content/HarborGenerated/Alloy.uasset &&
-           -f Content/HarborGenerated/CrowdPaint.uasset && -f Content/HarborGenerated/Glass.uasset && -f Content/HarborGenerated/Lamp.uasset ]]; then
-        market_ready || { echo "Missing city materials. Check the Python log above."; exit 1; }
-        touch Content/HarborGenerated/.market-v5
+        market_ready; then
+        printf '%s\n' "$style_inputs" > "$style_stamp"
     else
         echo "Material setup incomplete. Check the Python log above."
         exit 1

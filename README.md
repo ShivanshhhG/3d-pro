@@ -53,7 +53,17 @@ Click the game window once. Hold W on the street. MOVE INPUT should appear under
 
 Hold C while standing still to face the camera. The normal chase view returns on release. The armour is a procedural interpretation of the supplied front view. Back plates and joint detailing are original.
 
-The Mac launcher runs the included Unreal Python material builder once, using the bundled Python editor plugin. It creates local assets under Content/HarborGenerated. The first run can take longer during shader compilation. If a material is missing the launcher reports incomplete setup and retries on the next launch. The editor project uses these generated materials locally. Build them before cooking on another platform.
+The Mac launcher runs the Unreal Python material builder on first use and when its style inputs change, using the bundled Python editor plugin. It creates local assets under Content/HarborGenerated. The first run can take longer during shader compilation. If a material is missing the launcher reports incomplete setup and retries on the next launch. The editor project uses these generated materials locally. Build them before cooking on another platform.
+
+### Cel shading and outlines
+
+Run `bash PlayMac.command` with the editor closed. The launcher checks the contents of `Tools/Materials.py`, `Tools/CelShade.usf` and `Tools/HarborInk.usf`. The builder refreshes the four cel materials and the outline material in place. Keep custom edits in these source files because the next rebuild replaces the five generated graphs. Existing unrelated materials are reused. A shader compile error stops setup before the launcher marks it complete.
+
+`Alloy` and `CityTint` read the existing `Color` parameter. `CrowdPaint` and `MarketLeaves` read vertex colours. The materials calculate three bands from the atmosphere sun direction and send the result to unlit emissive output. This keeps the colours stable through storm flashes. These surfaces do not receive standard PBR shadows or local lighting. Adjust `RimStrength`, `TealMix` and `Sheen` in the style table in `Tools/Materials.py`.
+
+`HarborInk` runs once per view after tone mapping. The 3×3 depth filter puts ink on the foreground side of silhouettes. It fades from 55 to 420 metres of camera depth. Hold C to inspect the suit, then fly past rooftops to see the distance fade. The sky side of the skyline should remain clear.
+
+For offline pixel tests, run `python3 Tests/StyleShaders.py` on a Linux system with EGL, OpenGL 4.3, ModernGL, NumPy, glslangValidator and spirv-cross. These tools are only needed for the standalone tests.
 
 ## Spider district
 

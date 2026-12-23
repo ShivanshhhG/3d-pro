@@ -8,10 +8,21 @@ tools = u.AssetToolsHelpers.get_asset_tools()
 assets = u.get_editor_subsystem(u.EditorAssetSubsystem)
 
 
-def material(name):
-    if assets.does_asset_exist(folder + '/' + name):
-        return None
-    result = tools.create_asset(name, folder, u.Material, u.MaterialFactoryNew())
+def material(name, *, refresh=False):
+    path = folder + '/' + name
+    if assets.does_asset_exist(path):
+        if not refresh:
+            return None
+        # Rebuild only the five generated style graphs, retaining asset
+        # references and the runtime Color parameter used by the suit/city.
+        result = assets.load_asset(path)
+        if not isinstance(result, u.Material):
+            raise RuntimeError('Expected a generated material at ' + path)
+        edit.delete_all_material_expressions(result)
+    else:
+        result = tools.create_asset(name, folder, u.Material, u.MaterialFactoryNew())
+        if not result:
+            raise RuntimeError('Cannot create ' + path)
     if name in ('CityTint', 'CrowdPaint', 'BoulevardStone', 'MarketLeaves', 'CityGlow', 'CityMetal', 'CityGlass', 'MetroRoad', 'MetroWall', 'CurtainGlass', 'Lacquer'):
         result.set_editor_property('used_with_instanced_static_meshes', True)
     return result
@@ -22,32 +33,125 @@ def node(kind, x, y):
 
 
 def output(value, prop):
-    assert edit.connect_material_property(value, '', getattr(u.MaterialProperty, 'MP_' + prop))
+    if not edit.connect_material_property(value, '', getattr(u.MaterialProperty, 'MP_' + prop)):
+        raise RuntimeError('Cannot connect ' + prop + ' on ' + mat.get_name())
 
 
 def save():
-    edit.recompile_material(mat)
+    errors = edit.recompile_material(mat)
+    if errors:
+        raise RuntimeError(f'{mat.get_name()} failed to compile:\n' + '\n'.join(errors))
     if not assets.save_loaded_asset(mat, False):
-        raise RuntimeError('Material save failed')
+        raise RuntimeError('Material save failed: ' + mat.get_name())
 
 
-mat = material('CrowdPaint')
-if mat:
-    output(node(u.MaterialExpressionVertexColor, -520, -180), 'BASE_COLOR')
-    c = node(u.MaterialExpressionConstant, -300, 100)
-    c.set_editor_property('r', .36)
-    output(c, 'ROUGHNESS')
+def link(source, target, pin):
+    if not edit.connect_material_expressions(source, '', target, pin):
+        raise RuntimeError('Cannot connect ' + pin + ' on ' + mat.get_name())
+
+
+def expression(code, sources, output_type, x, y):
+    target = node(u.MaterialExpressionCustom, x, y)
+    pins = []
+    for name in sources:
+        pin = u.CustomInput()
+        pin.set_editor_property('input_name', name)
+        pins.append(pin)
+    target.set_editor_property('inputs', pins)
+    target.set_editor_property('output_type', output_type)
+    target.set_editor_property('code', code)
+    for name, source in sources.items():
+        link(source, target, name)
+    return target
+
+
+def custom(prop, code, sources, y):
+    kind = (u.CustomMaterialOutputType.CMOT_FLOAT1 if prop in ('ROUGHNESS', 'OPACITY_MASK')
+            else u.CustomMaterialOutputType.CMOT_FLOAT3)
+    output(expression(code, sources, kind, -380, y), prop)
+
+
+def color_parameter(x, y):
+    color = node(u.MaterialExpressionVectorParameter, x, y)
+    color.set_editor_property('parameter_name', 'Color')
+    color.set_editor_property('default_value', u.LinearColor(1, 1, 1, 1))
+    return color
+
+
+def scalar(name, value, y):
+    parameter = node(u.MaterialExpressionScalarParameter, -980, y)
+    parameter.set_editor_property('parameter_name', name)
+    parameter.set_editor_property('default_value', value)
+    return parameter
+
+
+# A single painted lighting model. Emit the final bands directly so PBR
+# lighting cannot smooth them back out or crush their cool shadow colours.
+cel_code = Path(__file__).with_name('CelShade.usf').read_text()
+for name, rim, teal, sheen in [
+        ('Alloy',        1.18, 0.12, 1.00),
+        ('CrowdPaint',   0.76, 0.24, 0.08),
+        ('CityTint',     0.49, 0.55, 0.00),
+        ('MarketLeaves', 0.82, 0.93, 0.00)]:
+    mat = material(name, refresh=True)
+    mat.set_editor_property('shading_model', u.MaterialShadingModel.MSM_UNLIT)
+    pigment = (node(u.MaterialExpressionVertexColor, -980, -480)
+               if name in ('CrowdPaint', 'MarketLeaves') else color_parameter(-980, -480))
+    sun = node(u.MaterialExpressionSkyAtmosphereLightDirection, -980, 110)
+    sun.set_editor_property('light_index', 0)
+    custom('EMISSIVE_COLOR', cel_code, {
+        'Pigment': pigment,
+        'SurfaceN': node(u.MaterialExpressionPixelNormalWS, -980, -230),
+        'ToEye': node(u.MaterialExpressionCameraVectorWS, -980, -60),
+        'SunDir': sun,
+        'RimStrength': scalar('RimStrength', rim, 280),
+        'TealMix': scalar('TealMix', teal, 450),
+        'Sheen': scalar('Sheen', sheen, 620),
+    }, 0)
     save()
 
-for name, metal, rough, glow in [('CityTint', 0, .65, False), ('CityMetal', .54, .32, False),
-                                  ('CityGlow', 0, 0, True), ('CityGlass', .26, .25, False), ('Alloy', .65, .23, False), ('Glass', .48, .14, False),
-                                  ('Lamp', 0, 0, True)]:
+
+# Use native scene-texture expressions for the lookups. Unreal handles view
+# rects, scene texture binding and linear depth conversion on Metal and DX.
+def scene_sample(texture_id, y, uv=None):
+    sample = node(u.MaterialExpressionSceneTexture, -830, y)
+    sample.set_editor_property('scene_texture_id', texture_id)
+    sample.set_editor_property('filtered', False)
+    if uv is not None:
+        link(uv, sample, '')
+    return sample
+
+
+mat = material('HarborInk', refresh=True)
+mat.set_editor_property('material_domain', u.MaterialDomain.MD_POST_PROCESS)
+mat.set_editor_property('blendable_location', u.BlendableLocation.BL_SCENE_COLOR_AFTER_TONEMAPPING)
+screen = node(u.MaterialExpressionScreenPosition, -1750, -140)
+size = node(u.MaterialExpressionViewSize, -1750, 100)
+ink = {'SceneRGB': scene_sample(u.SceneTextureId.PPI_POST_PROCESS_INPUT0, -1240),
+       'ViewFrac': screen, 'ViewPixels': size}
+for i, direction in enumerate(('NW', 'N', 'NE', 'W', 'C', 'E', 'SW', 'S', 'SE')):
+    dx, dy = i % 3 - 1, i // 3 - 1
+    y = (i-4)*245
+    uv = None
+    if dx or dy:
+        # ScreenPosition's first output is ViewportUV. Keep each neighbour
+        # inside this viewport, including at the edge of an editor subview.
+        offset = ('float2 px = rcp(max(ScreenSize.xy, 1.0));\n'
+                  f'return clamp(ScreenUV.xy + float2({dx}, {dy})*px, 0.5*px, 1.0-0.5*px);')
+        uv = expression(offset, {'ScreenUV': screen, 'ScreenSize': size},
+                        u.CustomMaterialOutputType.CMOT_FLOAT2, -1310, y)
+    ink['Depth' + direction] = scene_sample(u.SceneTextureId.PPI_SCENE_DEPTH, y, uv)
+custom('EMISSIVE_COLOR', Path(__file__).with_name('HarborInk.usf').read_text(), ink, -100)
+save()
+
+
+for name, metal, rough, glow in [('CityMetal', .54, .32, False),
+                                  ('CityGlow', 0, 0, True), ('CityGlass', .26, .25, False),
+                                  ('Glass', .48, .14, False), ('Lamp', 0, 0, True)]:
     mat = material(name)
     if not mat:
         continue
-    col = node(u.MaterialExpressionVectorParameter, -500, -220)
-    col.set_editor_property('parameter_name', 'Color')
-    col.set_editor_property('default_value', u.LinearColor(1, 1, 1, 1))
+    col = color_parameter(-500, -220)
     if glow:
         mat.set_editor_property('shading_model', u.MaterialShadingModel.MSM_UNLIT)
         output(col, 'EMISSIVE_COLOR')
@@ -117,28 +221,6 @@ if atlas:
         output(scale, 'EMISSIVE_COLOR')
         save()
 
-# Three bands of painted light on the tree canopies, with sky-coloured shadows.
-mat = material('MarketLeaves')
-if mat:
-    shade = node(u.MaterialExpressionCustom, -340, 0)
-    pins = []
-    for key in ('Pigment','Facing'):
-        item = u.CustomInput()
-        item.set_editor_property('input_name', key)
-        pins.append(item)
-    shade.set_editor_property('inputs', pins)
-    shade.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT3)
-    shade.set_editor_property('code', '''
-float l = dot(Facing,normalize(float3(.35,-.48,.8)));
-float band = .48+.38*smoothstep(-.19,-.11,l)+.21*smoothstep(.52,.60,l);
-return Pigment * lerp(float3(.68,.78,1.1),float3(1.16,1.,.82),saturate(l+.32))*band;
-''')
-    for name, kind, y in [('Pigment',u.MaterialExpressionVertexColor,-100),
-                          ('Facing',u.MaterialExpressionPixelNormalWS,180)]:
-        assert edit.connect_material_expressions(node(kind,-740,y),'',shade,name)
-    output(shade,'BASE_COLOR')
-    save()
-
 mat = material('Tide')
 if mat:
     wave = node(u.MaterialExpressionCustom, -400, 0)
@@ -201,22 +283,6 @@ def scan(stem):
     if not image:
         raise RuntimeError('Surface import failed: ' + stem)
     return image
-
-
-def custom(prop, code, sources, y):
-    target = node(u.MaterialExpressionCustom, -380, y)
-    pins = []
-    for name in sources:
-        pin = u.CustomInput()
-        pin.set_editor_property('input_name', name)
-        pins.append(pin)
-    target.set_editor_property('inputs', pins)
-    target.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT1 if prop in ('ROUGHNESS','OPACITY_MASK')
-                               else u.CustomMaterialOutputType.CMOT_FLOAT3)
-    target.set_editor_property('code', code)
-    for name, source in sources.items():
-        assert edit.connect_material_expressions(source, '', target, name)
-    output(target, prop)
 
 
 def tex_object(stem, y):

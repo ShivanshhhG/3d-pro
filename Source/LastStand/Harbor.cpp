@@ -22,6 +22,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "Engine/PostProcessVolume.h"
+#include "Materials/MaterialInterface.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -229,14 +231,17 @@ void AHarborPilot::BeginPlay()
                         Detail(Rng.FRand()<.7f ? Warm : Cool,Base+FVector(X,0,Floor),{Width/7.-26,Depth+12,Pane-18});
                 }
             }
-            for (int32 N=-3; N<=3; ++N)
+            // Seven window bays have six interior dividers. A full-depth rib
+            // at the seventh boundary would cover the entire outer wall.
+            for (int32 N=-3; N<3; ++N)
             {
                 const double Rib=Style==1 ? 53 : 13;
                 Detail(Style==1?Stone:Frame,Base+FVector(N*Width/7.+Width/14.,0,H*.5),{Rib,Depth+22,H});
                 Detail(Style==1?Stone:Frame,Base+FVector(0,N*Depth/7.+Depth/14.,H*.5),{Width+22,Rib,H});
             }
-            for (int32 S : {-1,1})
-                Detail(Frame,Base+FVector(S*(Width/2-15),0,H/2),{32,Depth+24,H});
+            for (int32 SX : {-1,1})
+            for (int32 SY : {-1,1})
+                Detail(Frame,Base+FVector(SX*(Width/2-5),SY*(Depth/2-5),H/2),{32,32,H});
         }
     }
     // Bridge across the channel, well below the flight path.
@@ -873,8 +878,28 @@ void AHarborHUD::DrawHUD()
 void UHarborStartup::OnWorldBeginPlay(UWorld& InWorld)
 {
     Super::OnWorldBeginPlay(InWorld);
-    if (!InWorld.IsGameWorld() || InWorld.GetNetMode()!=NM_Standalone ||
-        !InWorld.GetMapName().EndsWith(TEXT("Entry"))) return;
+    if (!InWorld.IsGameWorld() || InWorld.GetNetMode()!=NM_Standalone) return;
+    const bool bEntryLevel=InWorld.GetMapName().EndsWith(TEXT("Entry"));
+    if (!bEntryLevel && !InWorld.GetAuthGameMode<AHarborMode>()) return;
+
+    // One blendable per world, independent of pawn respawns and camera changes.
+    auto* InkMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/HarborInk.HarborInk"));
+    if (InkMaterial)
+    {
+        if (auto* InkVolume=InWorld.SpawnActor<APostProcessVolume>())
+        {
+            InkVolume->bUnbound=true;
+            InkVolume->bEnabled=true;
+            InkVolume->BlendWeight=1.f;
+            InkVolume->Settings.WeightedBlendables.Array.Emplace(1.f,InkMaterial);
+        }
+    }
+    else
+    {
+        UE_LOG(LogTemp, Warning, TEXT("HarborInk missing. Run Tools/Materials.py to enable outlines."));
+    }
+
+    if (!bEntryLevel) return;
     // Let normal spawning finish first. Only replace the engine fallback.
     InWorld.GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this,[this]()
     {
