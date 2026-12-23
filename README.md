@@ -95,4 +95,6 @@ The four tree meshes and shared branch mask are checked in. Rebuild them with Py
 
 The Mac play launcher asks for a PNG or JPEG when there is no local map. Cancel to keep using the live map. A selection is copied unchanged to `Saved/Maps/Zone6.original`. Run `bash PlayMac.command --choose-map` to replace it.
 
-Hold M to view the full original artwork. While holding M, tap N to alternate between the image and live navigation. The selection lasts for the session. The artwork is a static reference. Only live navigation shows the player marker.
+Hold M to track your location. The blue dot marks your position and the chevron points in your facing direction, including while riding. Tap N while holding M to switch between the original artwork and the exact game grid. The selection lasts for the session. Coordinates are in metres relative to the Unreal world origin.
+
+The image overlay is calibrated for the full, uncropped 864 × 1152 Zone 6 illustration or an identical resize. The artwork stays unchanged. The bridge and landmark positions guide interpolation across the illustrated districts. Individual streets and some features such as West Beach differ from the game. Use the grid for precise coordinates. Outside Zone 6 the marker disappears until you return.

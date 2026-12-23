@@ -2,6 +2,7 @@
 #include "StreetMesh.h"
 #include "UObject/UnrealType.h"
 #include "MetroGrid.h"
+#include "ZoneMap.h"
 #include "Components/TextRenderComponent.h"
 #include "TimerManager.h"
 #include "GameFramework/DefaultPawn.h"
@@ -680,8 +681,66 @@ void AHarborHUD::DrawHUD()
     if (!Canvas || !Pilot) return;
     const float X = Canvas->SizeX*.5f, Y = Canvas->SizeY*.5f;
     const FLinearColor Aqua(.12f,1.f,.85f);
+    const bool InVehicle=Pilot->Crowd.IsValidIndex(Pilot->Riding);
+    const FVector Here=InVehicle ? Pilot->Crowd[Pilot->Riding].Ground : Pilot->GetActorLocation();
+    const double East=Here.X, Northing=Here.Y;
+    const bool OnMap=ZoneMap::Covered(East,Northing);
+    const TCHAR* DistrictName=!OnMap?TEXT("Outside Zone 6"):
+        ZoneSix::Mountains(East,Northing)?TEXT("Summit Ridge"):
+        FMath::Square((East-151000.)/8600.)+FMath::Square((Northing+202000.)/6850.)<=1.?TEXT("Liberty Island"):
+        East>=ZoneSix::WestBank && East<=ZoneSix::EastBank?
+            (ZoneSix::Bridge(Northing)?TEXT("River Bridge"):TEXT("Grand River")):
+        East>409000?TEXT("The Shield"):
+        ZoneSix::Runway(East,Northing)?TEXT("Arachnia Airport"):
+        East>ZoneSix::EastBank?(Northing>100000?TEXT("Spaceport"):
+            Northing<-30000?TEXT("Transit District"):TEXT("Citadel Plaza")):
+        GrandPark::Inside(East,Northing)?TEXT("Grand Park"):
+        Northing>123000?TEXT("North Heights"):East>105000?TEXT("East Docks"):
+        East<-26400 && FMath::Abs(Northing)<14000?TEXT("West Beach"):TEXT("Midtown");
     if (PC->IsInputKeyDown(EKeys::M))
     {
+        // Use the vehicle's forward axis when the pilot is hidden in a ride.
+        const double Bearing=InVehicle ? Pilot->Crowd[Pilot->Riding].Yaw+90. : Pilot->GetActorRotation().Yaw;
+        const FVector Dir=FRotator(0,Bearing,0).Vector();
+        const FLinearColor Ink(.003f,.009f,.02f);
+        auto DrawLocator=[&](float Px,float Py,float Dx,float Dy)
+        {
+            const float Magnitude=FMath::Max(.00001f,FMath::Sqrt(Dx*Dx+Dy*Dy));
+            Dx/=Magnitude;
+            Dy/=Magnitude;
+            const float SizePx=FMath::Clamp(Y/450.f,.8f,1.65f);
+            auto Arrow=[&](FLinearColor Tint,float Stroke)
+            {
+                for(float Side : {-1.f,1.f})
+                    DrawLine(Px+Dx*19*SizePx,Py+Dy*19*SizePx,
+                             Px+(Dx*10-Side*Dy*6)*SizePx,Py+(Dy*10+Side*Dx*6)*SizePx,Tint,Stroke*SizePx);
+            };
+            Arrow(Ink,6);
+            Arrow(Aqua,3);
+            auto Disc=[&](float Radius,FLinearColor Tint)
+            {
+                const float R=Radius*SizePx;
+                for(int32 Row=-int32(R);Row<=int32(R);++Row)
+                {
+                    const float Half=FMath::Sqrt(FMath::Max(0.f,R*R-float(Row*Row)));
+                    DrawRect(Tint,Px-Half,Py+Row,2*Half+1,1);
+                }
+            };
+            Disc(9,Ink);
+            Disc(7,FLinearColor::White);
+            Disc(5,FLinearColor(.005f,.44f,.93f));
+        };
+        auto DrawReadout=[&](float LeftPx,float TopPx,bool Artwork)
+        {
+            DrawRect(Ink,LeftPx,TopPx,216,110);
+            DrawRect(Aqua,LeftPx,TopPx,3,110);
+            DrawText(OnMap?TEXT("YOUR LOCATION"):TEXT("OUTSIDE MAP"),Aqua,LeftPx+14,TopPx+10);
+            DrawText(DistrictName,FLinearColor::White,LeftPx+14,TopPx+30,nullptr,1.16f);
+            DrawText(FString::Printf(TEXT("X  %.1f m     Y  %.1f m"),East/100.,Northing/100.),
+                     FLinearColor::White,LeftPx+14,TopPx+56);
+            DrawText(Artwork?TEXT("N    Exact grid"):SatelliteMap?TEXT("N    Satellite view"):TEXT("Zone 06    /    Live grid"),
+                     Aqua,LeftPx+14,TopPx+82);
+        };
         if (!bCheckedMapFile)
         {
             bCheckedMapFile=true;
@@ -693,13 +752,21 @@ void AHarborHUD::DrawHUD()
         if (SatelliteMap && PC->WasInputKeyJustPressed(EKeys::N)) bShowLiveMap=!bShowLiveMap;
         if (SatelliteMap && !bShowLiveMap)
         {
-            const float ImageWidth=SatelliteMap->GetSizeX();
-            const float ImageHeight=SatelliteMap->GetSizeY();
-            const float Fit=FMath::Min(2.f*X/ImageWidth,2.f*Y/ImageHeight);
-            const float W=ImageWidth*Fit, H=ImageHeight*Fit;
+            const auto MapFrame=ZoneMap::Fit(X*2,Y*2,SatelliteMap->GetSizeX(),SatelliteMap->GetSizeY());
             DrawRect(FLinearColor::Black,0,0,X*2,Y*2);
-            DrawTexture(SatelliteMap.Get(),X-W*.5f,Y-H*.5f,W,H,0.f,0.f,1.f,1.f,
+            DrawTexture(SatelliteMap.Get(),float(MapFrame.left),float(MapFrame.top),
+                        float(MapFrame.width),float(MapFrame.height),0.f,0.f,1.f,1.f,
                         FLinearColor::White,BLEND_Opaque);
+            if (OnMap)
+            {
+                const auto Pin=MapFrame.Screen(East,Northing);
+                // Project both sides of the heading to follow slanted streets and bridges.
+                const auto Tip=MapFrame.Screen(East+Dir.X*150.,Northing+Dir.Y*150.);
+                const auto Tail=MapFrame.Screen(East-Dir.X*150.,Northing-Dir.Y*150.);
+                DrawLocator(float(Pin.x),float(Pin.y),float(Tip.x-Tail.x),float(Tip.y-Tail.y));
+            }
+            if (MapFrame.left>=244.) DrawReadout(20,Y-55,true);
+            else if (!OnMap) DrawReadout(X-108,Y-55,true);
             return;
         }
         const float Extent=FMath::Min(X,Y)*1.74f;
@@ -728,6 +795,7 @@ void AHarborHUD::DrawHUD()
             const float B=MY(MetroGrid::Cross(I));
             DrawLine(MX(125000),B,MX(175000),B,Aqua,3);
         }
+        DrawRect(Land,MX(142400),MY(-195150),17200*ScaleMap,13700*ScaleMap);
         auto Label=[&](const TCHAR* Name,double U,double V)
         { DrawText(Name,FLinearColor::White,MX(U),MY(V),nullptr,FMath::Clamp(Extent/820.f,.72f,1.3f)); };
         Label(TEXT("ZONE 06   /   SPIDER ISLAND"),-85000,274000);
@@ -749,10 +817,10 @@ void AHarborHUD::DrawHUD()
         Label(TEXT("Citadel Plaza"),221000,25000);
         Label(TEXT("Transit"),212000,-35000);
         Label(TEXT("Arachnia Airport"),221000,-145000);
-        const FVector Here=Pilot->GetActorLocation(), Dir=Pilot->GetActorForwardVector();
-        const float U=MX(Here.X),V=MY(Here.Y);
-        DrawRect(Aqua,U-4,V-4,8,8);
-        DrawLine(U,V,U+Dir.X*17,V-Dir.Y*17,Aqua,3);
+        if (OnMap) DrawLocator(MX(East),MY(Northing),float(Dir.X),float(-Dir.Y));
+        if (X-Extent*.5f>=244.f) DrawReadout(20,Y-55,false);
+        else DrawText(FString::Printf(TEXT("%s    X %.1f m   Y %.1f m"),DistrictName,East/100.,Northing/100.),
+                      Aqua,MX(-85000),MY(-259000));
         return;
     }
     const TCHAR* Goals[] = {TEXT("Fly through the cyan ring"),TEXT("Hold fire on the orange cube"),
@@ -760,14 +828,6 @@ void AHarborHUD::DrawHUD()
     DrawRect(FLinearColor(0,.015f,.04f,.84f),22,24,420,73);
     const bool Exploring=Pilot->Stage==0 && !Pilot->GetCharacterMovement()->IsFlying();
     DrawText(Exploring?TEXT("SPIDER ISLAND    /    FREE ROAM"):TEXT("SPIDER ISLAND    /    01    HARBOUR RUN"),Aqua,36,36);
-    const double East=Pilot->GetActorLocation().X;
-    const double Northing=Pilot->GetActorLocation().Y;
-    const TCHAR* DistrictName=ZoneSix::Mountains(East,Northing)?TEXT("Summit Ridge"):
-        East>123000 && East<177000?(Northing<-180000?TEXT("Liberty Island"):TEXT("Grand River")):
-        East>177000?(Northing<-90000?TEXT("Arachnia Airport"):Northing>100000?TEXT("Spaceport"):
-            Northing<-40000?TEXT("Transit District"):TEXT("Citadel Plaza")):
-        Northing>123000?TEXT("North Heights"):East<33000 && Northing>33000?TEXT("Grand Park"):
-        East>105000?TEXT("East Docks"):East<-26400?TEXT("West Beach"):TEXT("Midtown");
     DrawText(Exploring?DistrictName:Goals[Pilot->Stage],FLinearColor::White,36,60,nullptr,1.2f);
     DrawText(TEXT("Hold M   Map     N   Switch map     C   Suit"),Aqua,36,104);
     DrawText(TEXT("Hold LMB / E   Heat beam"),Aqua,36,124);
