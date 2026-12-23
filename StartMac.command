@@ -10,15 +10,23 @@ if [[ ! -f "$build" || ! -d "$editor" ]]; then
     exit 1
 fi
 /bin/bash "$build" LastStandEditor Mac Development "-Project=$project" -WaitMutex
-if [[ ! -f Content/HarborGenerated/.arcade-v4 ]]; then
+market_ready() {
+    local asset
+    for asset in MarketLeaves MarketStone CrowdPaint CityTint CityMetal CityGlass CityGlow; do
+        [[ -s "Content/HarborGenerated/$asset.uasset" ]] || return 1
+    done
+}
+if [[ ! -f Content/HarborGenerated/.market-v5 ]] || ! market_ready; then
     echo "Creating local armour, glass and storm materials..."
     if "$editor/Contents/MacOS/UnrealEditor" "$project" -run=pythonscript \
         "-script=$PWD/Tools/Materials.py" -unattended -nop4 -nosplash -nullrhi -stdout &&
-        [[ -f Content/HarborGenerated/Canopy.uasset && -f Content/HarborGenerated/WindowArt.uasset && -f Content/HarborGenerated/Promenade.uasset && -f Content/HarborGenerated/Eclipse.uasset && -f Content/HarborGenerated/Alloy.uasset &&
-           -f Content/HarborGenerated/StreetPaint.uasset && -f Content/HarborGenerated/Glass.uasset && -f Content/HarborGenerated/Lamp.uasset ]]; then
-        touch Content/HarborGenerated/.arcade-v4
+        [[ -f Content/HarborGenerated/MarketLeaves.uasset && -f Content/HarborGenerated/WindowArt.uasset && -f Content/HarborGenerated/MarketStone.uasset && -f Content/HarborGenerated/Eclipse.uasset && -f Content/HarborGenerated/Alloy.uasset &&
+           -f Content/HarborGenerated/CrowdPaint.uasset && -f Content/HarborGenerated/Glass.uasset && -f Content/HarborGenerated/Lamp.uasset ]]; then
+        market_ready || { echo "Missing city materials. Check the Python log above."; exit 1; }
+        touch Content/HarborGenerated/.market-v5
     else
-        echo "Material setup incomplete. Using available materials and built-in fallbacks."
+        echo "Material setup incomplete. Check the Python log above."
+        exit 1
     fi
 fi
 if [[ "${1:-}" == "--play" ]]; then

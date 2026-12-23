@@ -104,12 +104,14 @@ void AHarborPilot::BeginPlay()
     SetStreetLight(false);
 
     auto* Mesh = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
+    auto* CityTint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CityTint.CityTint"));
     auto Box = [&](FVector Center, FVector Size, FLinearColor Tint)
     {
         auto* Block = World->SpawnActor<AStaticMeshActor>(Center,FRotator::ZeroRotator);
         auto* Surface = Block->GetStaticMeshComponent();
         Surface->SetMobility(EComponentMobility::Movable);
         Surface->SetStaticMesh(Mesh);
+        if (CityTint) Surface->SetMaterial(0,CityTint);
         Surface->SetWorldScale3D(Size / 100.0);
         Surface->SetCollisionProfileName(TEXT("BlockAll"));
         if (auto* Paint = Surface->CreateDynamicMaterialInstance(0))
@@ -117,8 +119,8 @@ void AHarborPilot::BeginPlay()
         return Block;
     };
     // Group the non-colliding details by paint to keep the draw count low.
-    auto* Glass = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Glass.Glass"));
-    auto* Lamp = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Lamp.Lamp"));
+    auto* Glass = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CityGlass.CityGlass"));
+    auto* Lamp = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CityGlow.CityGlow"));
     auto Batch = [&](FLinearColor Color, UMaterialInterface* Finish=nullptr)
     {
         auto* Parts = NewObject<UInstancedStaticMeshComponent>(Sky);
@@ -127,7 +129,7 @@ void AHarborPilot::BeginPlay()
         Parts->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Parts->SetCastShadow(false);
         Parts->RegisterComponent();
-        if (Finish) Parts->SetMaterial(0,Finish);
+        if (Finish || CityTint) Parts->SetMaterial(0,Finish?Finish:CityTint);
         if (auto* Paint = Parts->CreateDynamicMaterialInstance(0))
             Paint->SetVectorParameterValue(TEXT("Color"),Color);
         return Parts;
@@ -160,7 +162,7 @@ void AHarborPilot::BeginPlay()
     }
     Detail(Light,Pad+FVector(0,0,7),{78,420,4});
     FRandomStream Rng(71);
-    auto* Pavement = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Promenade.Promenade"));
+    auto* Pavement = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/MarketStone.MarketStone"));
     for (int32 I=-4; I<=12; ++I)
     {
         if (I==3 || I==4) continue;
@@ -178,7 +180,7 @@ void AHarborPilot::BeginPlay()
             const double Width = Avenue ? 1110 : Rng.RandRange(1090,1580);
             const double Depth = Rng.RandRange(1170,1640);
             const FVector Top = Base+FVector(0,0,H);
-            const FLinearColor Cladding[]={{.28f,.46f,.53f},{.68f,.34f,.20f},{.16f,.29f,.43f},{.77f,.63f,.43f}};
+            const FLinearColor Cladding[]={{.055f,.47f,.51f},{.81f,.22f,.105f},{.095f,.21f,.56f},{.77f,.63f,.43f}};
             Box(Base+FVector(0,0,H/2),{Width,Depth,H},Cladding[Style]);
             Detail(Steel,Top,{Width+38,Depth+38,36});
             Detail(Dark,Base+FVector(0,0,210),{Width+30,Depth+30,345});

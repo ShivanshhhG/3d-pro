@@ -11,7 +11,10 @@ assets = u.get_editor_subsystem(u.EditorAssetSubsystem)
 def material(name):
     if assets.does_asset_exist(folder + '/' + name):
         return None
-    return tools.create_asset(name, folder, u.Material, u.MaterialFactoryNew())
+    result = tools.create_asset(name, folder, u.Material, u.MaterialFactoryNew())
+    if name in ('CityTint', 'CrowdPaint', 'MarketStone', 'MarketLeaves', 'CityGlow', 'CityMetal', 'CityGlass'):
+        result.set_editor_property('used_with_instanced_static_meshes', True)
+    return result
 
 
 def node(kind, x, y):
@@ -28,7 +31,7 @@ def save():
         raise RuntimeError('Material save failed')
 
 
-mat = material('StreetPaint')
+mat = material('CrowdPaint')
 if mat:
     output(node(u.MaterialExpressionVertexColor, -520, -180), 'BASE_COLOR')
     c = node(u.MaterialExpressionConstant, -300, 100)
@@ -36,7 +39,8 @@ if mat:
     output(c, 'ROUGHNESS')
     save()
 
-for name, metal, rough, glow in [('Alloy', .65, .23, False), ('Glass', .48, .14, False),
+for name, metal, rough, glow in [('CityTint', 0, .65, False), ('CityMetal', .54, .32, False),
+                                  ('CityGlow', 0, 0, True), ('CityGlass', .26, .25, False), ('Alloy', .65, .23, False), ('Glass', .48, .14, False),
                                   ('Lamp', 0, 0, True)]:
     mat = material(name)
     if not mat:
@@ -55,9 +59,8 @@ for name, metal, rough, glow in [('Alloy', .65, .23, False), ('Glass', .48, .14,
             output(c, key)
     save()
 
-mat = material('Promenade')
+mat = material('MarketStone')
 if mat:
-    mat.set_editor_property('used_with_instanced_static_meshes', True)
     stone = Path(__file__).with_name('Promenade.usf').read_text()
     pos = node(u.MaterialExpressionWorldPosition, -920, 0)
     for i, (prop, code) in enumerate([
@@ -115,7 +118,7 @@ if atlas:
         save()
 
 # Three bands of painted light on the tree canopies, with sky-coloured shadows.
-mat = material('Canopy')
+mat = material('MarketLeaves')
 if mat:
     shade = node(u.MaterialExpressionCustom, -340, 0)
     pins = []

@@ -9,7 +9,7 @@
 
 namespace
 {
-enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, JeansPart=SleeveStart+4, ShoePart, RainPart, PetalPart, AmberPart, BannerPart, HemPart, CountParts };
+enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, ArmStart=SleeveStart+4, JeansPart=ArmStart+4, ShinPart, ShoePart, RainPart, PetalPart, AmberPart, BannerPart, HemPart, CountParts };
 constexpr double Streets[]={-3000.,3000.,15000.};
 constexpr double Road=-2020.;
 constexpr int32 Spokes=16;
@@ -27,11 +27,12 @@ FTransform Segment(FVector A,FVector B,double Thickness)
 
 void AHarborPilot::BuildDistrict(AActor* Host)
 {
-    auto* Lamp=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Lamp.Lamp"));
-    auto* Alloy=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Alloy.Alloy"));
+    auto* Lamp=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CityGlow.CityGlow"));
+    auto* Alloy=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CityMetal.CityMetal"));
     auto* Cube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
     auto* Ball=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     auto* Tube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    auto* CityTint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CityTint.CityTint"));
     auto Pool=[&](UStaticMesh* Mesh,FLinearColor Tint,UMaterialInterface* Finish)
     {
         auto* Parts=NewObject<UInstancedStaticMeshComponent>(Host);
@@ -42,7 +43,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         Parts->SetCastShadow(Finish!=Lamp);
         if (Finish==Lamp) Parts->SetReceivesDecals(false);
         Parts->RegisterComponent();
-        if (Finish) Parts->SetMaterial(0,Finish);
+        if (Finish || CityTint) Parts->SetMaterial(0,Finish?Finish:CityTint);
         if (auto* Paint=Parts->CreateDynamicMaterialInstance(0))
             Paint->SetVectorParameterValue(TEXT("Color"),Tint);
         return Parts;
@@ -55,12 +56,13 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     for(int32 I=0;I<CarStart;++I)
         StreetParts.Emplace(Pool(I==Rubber?Tube:(I==Skin||I==Coat||I==ShellBlack?Ball:Cube),
             Colors[I],I==Pearl||I==Tail||I==Pulse?Lamp:Alloy));
-    auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/StreetPaint.StreetPaint"));
+    auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CrowdPaint.CrowdPaint"));
     TArray<UStaticMesh*> Models;
-    for (const TCHAR* Prefix : {TEXT("Car"),TEXT("Walker"),TEXT("Sleeve")})
+    for (const TCHAR* Prefix : {TEXT("Car"),TEXT("Walker"),TEXT("Sleeve"),TEXT("Arm")})
         for (int32 J=0;J<4;++J)
             Models.Add(ReadStreetMesh(FString::Printf(TEXT("%s%d"),Prefix,J),Paint));
     Models.Add(ReadStreetMesh(TEXT("Jeans"),Paint));
+    Models.Add(ReadStreetMesh(TEXT("Shin"),Paint));
     Models.Add(ReadStreetMesh(TEXT("Shoes"),Paint));
     bDetailedTraffic=!Models.Contains(nullptr);
     UE_LOG(LogTemp,Display,TEXT("District custom meshes active: %d"),int32(bDetailedTraffic));
@@ -126,11 +128,11 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     auto* TreeB=ReadStreetMesh(TEXT("Maple"),Paint);
     auto* Pink=Pool(TreeA?TreeA:Ball,{.98f,.28f,.49f},nullptr);
     auto* Green=Pool(TreeB?TreeB:Ball,{.19f,.56f,.29f},nullptr);
-    auto* Leaves=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Canopy.Canopy"));
+    auto* Leaves=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/MarketLeaves.MarketLeaves"));
     if (TreeA) Pink->SetMaterial(0,Leaves?Leaves:Paint);
     if (TreeB) Green->SetMaterial(0,Leaves?Leaves:Paint);
     auto* Pavestone=Pool(Cube,{.52f,.49f,.44f},nullptr);
-    if (auto* Stone=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Promenade.Promenade")))
+    if (auto* Stone=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/MarketStone.MarketStone")))
         Pavestone->SetMaterial(0,Stone);
     auto* Ivy=Pool(Ball,{.035f,.26f,.135f},nullptr);
     auto* Lime=Pool(Ball,{.29f,.62f,.115f},nullptr);
@@ -344,7 +346,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
 {
     StreetClock+=Dt;
     StreetStep+=Dt;
-    if (StreetParts.Num()!=CountParts || StreetStep<.033f) return;
+    if (StreetParts.Num()!=CountParts || StreetStep<.016f) return;
     StreetStep=0;
     const double T=StreetClock;
     TArray<FTransform> Frames[CountParts];
@@ -405,34 +407,53 @@ void AHarborPilot::AnimateDistrict(float Dt)
         }
         for(int32 J=0; J<18; ++J)
         {
-            const double Walk=T*(95.+J%4*15);
-            const FVector P(X+Sign*(325+J%3*25),Sign*(FMath::Fmod(Walk+J*1470.+X+26000.,26500.)-13250.),Road+10);
-            Frames[Skin].Emplace(FQuat::Identity,P+FVector(0,0,161),FVector(.26,.27,.32));
-            Frames[ShellBlack].Emplace(FQuat::Identity,P+FVector(0,-Sign*3,171),FVector(.28,.28,.16));
-            Frames[Coat].Emplace(FQuat::Identity,P+FVector(0,0,115),FVector(.49,.35,.75));
+            const double Seed=J*2.39996+X*.001+Sign;
+            const double Walk=T*116.+44.*FMath::Sin(.47*T+Seed);
+            const double Along=Sign*(FMath::Fmod(Walk+J*1470.+X+26000.,26500.)-13250.);
+            const FVector P(X+Sign*(331.+6.*FMath::Sin(Seed+.002*Walk)),Along,Road+11.5);
             if (bDetailedTraffic)
             {
                 const int32 Style=J%4;
-                const float Height=.94f+.025f*(J%5);
-                const double Angle=Walk*.059+J;
-                const double Swing=FMath::Sin(Angle);
-                const FVector Hip=P+FVector(0,0,(82.+2.*FMath::Abs(Swing))*Height);
+                const double Height=.94+.025*(J%5);
+                const double Stride=108.+(J%3)*3.;
+                const double Cycle=Walk/(Stride*Height)+J*.37;
+                const double Phase=Cycle*2.*PI;
+                const double Swing=FMath::Cos(Phase);
                 const FQuat Turn=FRotator(0,Sign>0?0:180,0).Quaternion();
-                Frames[WalkerStart+Style].Emplace(Turn*FRotator(0,5*Swing,0).Quaternion(),
-                    Hip-FVector(0,0,82.*Height),FVector(Height));
+                const FQuat Chest=Turn*FRotator(0,5*Swing,1.6*FMath::Sin(Phase)).Quaternion();
+                const FVector Hip=P+Turn.RotateVector(FVector(2.*FMath::Sin(Phase),0,75.-2.*FMath::Cos(2.*Phase))*Height);
+                Frames[WalkerStart+Style].Emplace(Chest,Hip-Chest.RotateVector(FVector(0,0,82.*Height)),FVector(Height));
                 for(double S : {-1.,1.})
                 {
-                    const double Lift=FMath::Max(0.,S*FMath::Cos(Angle));
-                    const FQuat Upper=Turn*FRotator(0,0,23*S*Swing+10*Lift).Quaternion();
+                    // Cancel forward travel in stance. Ease into swing with matching endpoint velocity.
+                    const double U=FMath::Fmod(Cycle+(S>0?0.:.5),1.);
+                    const double V=FMath::Clamp((U-.54)/.46,0.,1.);
+                    const double Reach=Stride*(.27-U+V*V*(3.-2.*V));
+                    const double Lift=10.*FMath::Square(FMath::Sin(PI*V));
+                    const double Drop=75.-2.*FMath::Cos(2.*Phase)-6.-Lift;
+                    // Solve the 40 cm thigh and 35 cm calf in the forward plane.
+                    const double Length=FMath::Sqrt(Reach*Reach+Drop*Drop);
+                    const double Bend=FMath::Acos(FMath::Clamp((Length*Length+375.)/(80.*Length),-1.,1.));
+                    const double Thigh=FMath::Atan2(Reach,Drop)+Bend;
+                    const double Calf=FMath::Atan2(Reach-40.*FMath::Sin(Thigh),Drop-40.*FMath::Cos(Thigh));
                     const FVector Socket=Hip+Turn.RotateVector(FVector(S*8,0,0)*Height);
+                    const FQuat Upper=Turn*FQuat(FVector::ForwardVector,Thigh);
+                    const FVector Knee=Socket+Upper.RotateVector(FVector(0,0,-40.*Height));
                     Frames[JeansPart].Emplace(Upper,Socket,FVector(Height));
-                    const FVector Knee=Socket+Upper.RotateVector(FVector(0,0,-41.*Height));
-                    Frames[ShoePart].Emplace(Turn*FRotator(0,0,19*S*Swing-33*Lift).Quaternion(),Knee,FVector(Height));
-                    Frames[SleeveStart+Style].Emplace(Turn*FRotator(S*6,0,-23*S*Swing).Quaternion(),
-                        Hip+Turn.RotateVector(FVector(S*19,0,51)*Height),FVector(Height));
+                    Frames[ShinPart].Emplace(Turn*FQuat(FVector::ForwardVector,Calf),Knee,FVector(Height));
+                    const FVector Foot=P+Turn.RotateVector(FVector(S*8,Reach,6.+Lift)*Height);
+                    Frames[ShoePart].Emplace(Turn*FQuat(FVector::ForwardVector,-.22*FMath::Sin(2.*PI*V)),Foot,FVector(Height));
+                    const FVector Shoulder=Hip+Chest.RotateVector(FVector(S*19,0,51)*Height);
+                    const FQuat Arm=Turn*FRotator(S*6,0,7.+17.*S*Swing).Quaternion();
+                    Frames[SleeveStart+Style].Emplace(Arm,Shoulder,FVector(Height));
+                    Frames[ArmStart+Style].Emplace(Arm*FQuat(FVector::ForwardVector,.39-.12*S*Swing),
+                        Shoulder+Arm.RotateVector(FVector(0,0,-28.*Height)),FVector(Height));
                 }
                 continue;
             }
+            Frames[Skin].Emplace(FQuat::Identity,P+FVector(0,0,161),FVector(.26,.27,.32));
+            Frames[ShellBlack].Emplace(FQuat::Identity,P+FVector(0,-Sign*3,171),FVector(.28,.28,.16));
+            Frames[Coat].Emplace(FQuat::Identity,P+FVector(0,0,115),FVector(.49,.35,.75));
             const double Swing=24*FMath::Sin(Walk*.065+J);
             for(double S : {-1.,1.})
             {
