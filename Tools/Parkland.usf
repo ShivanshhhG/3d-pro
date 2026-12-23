@@ -1,0 +1,15 @@
+float2 p=Coord.xy;
+float3 grass=Texture2DSample(Lawn,LawnSampler,p/380.).rgb;
+float3 mulch=Texture2DSample(Soil,SoilSampler,p/430.).rgb;
+float3 sand=Texture2DSample(Dune,DuneSampler,p/270.).rgb;
+float3 pavement=Texture2DSample(Tar,TarSampler,p/430.).rgb;
+float patch=Texture2DSample(Soil,SoilSampler,p.yx/4600.).g;
+float grove=.5+.26*sin(p.x*.00042)+.24*sin(p.y*.00031+p.x*.0002);
+float3 turf=lerp(grass*1.4,mulch,smoothstep(.45,1.,grove+patch));
+float offset=min(abs(RouteUV.x),abs(RouteUV.y));
+float along=abs(RouteUV.x)<abs(RouteUV.y)?p.y:p.x;
+float3 road=pavement*.83;
+if(abs(offset-367.)<7.) road=float3(.81,.8,.69);
+if(offset<9. && frac(along/535.)<.57 && max(abs(RouteUV.x),abs(RouteUV.y))>510.) road=float3(.95,.61,.11);
+float3 verge=lerp(road,sand*.78,smoothstep(394.,411.,offset));
+return lerp(verge,turf,smoothstep(525.,690.,offset+patch*150.));

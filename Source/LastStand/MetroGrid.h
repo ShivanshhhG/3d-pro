@@ -52,3 +52,27 @@ inline double Ridge(double x,double y)
     return rise*(20500.+rock);
 }
 }
+
+namespace GrandPark
+{
+constexpr double Left=-55900, South=34100, Span=87800;
+inline bool Inside(double x,double y)
+{
+    return x>=Left && x<=Left+Span && y>=South && y<=South+Span;
+}
+inline double Wave(double t)
+{
+    const double angle=6.28318530718*std::clamp(t,0.,1.);
+    return std::sin(angle)*(.5-.5*std::cos(angle));
+}
+inline double AlongX(double y){return -3000.+12400.*Wave((y-South)/Span);}
+inline double AlongY(double x){return 78000.+16100.*Wave((x-Left)/Span);}
+inline double Height(double x,double y)
+{
+    const double u=(x-Left)/Span, v=(y-South)/Span;
+    const double a=std::sin(3.14159265*u)*std::sin(3.14159265*v);
+    const double shoulder=std::clamp((std::min(std::abs(x-AlongX(y)),std::abs(y-AlongY(x)))-640.)/5200.,0.,1.);
+    const double rises=1250.*std::sin(16.*u+4.*v)+810.*std::cos(21.*v-3.*u)+210.*std::sin(45.*u+22.*v);
+    return a*a*(3860.+820.*std::sin(10.*u+7.*v)+shoulder*shoulder*(3.-2.*shoulder)*rises);
+}
+}

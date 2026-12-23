@@ -31,6 +31,8 @@ UStaticMesh* ReadStreetMesh(const FString& Name, UMaterialInterface* Paint)
     const FPolygonGroupID Group=Data.CreatePolygonGroup();
     Attr.GetPolygonGroupMaterialSlotNames()[Group]=FName(TEXT("Paint"));
     TArray<FVector4f> Palette;
+    const bool HasCards=Name.StartsWith(TEXT("Wood"));
+    TArray<uint32> CardCorners;
     TArray<FVector3f> Smooth;
     Smooth.Init(FVector3f::ZeroVector,Points);
     for (int32 I=0; I<Points; ++I)
@@ -38,6 +40,7 @@ UStaticMesh* ReadStreetMesh(const FString& Name, UMaterialInterface* Paint)
         FVector3f P;
         uint32 RGB;
         Reader<<P.X<<P.Y<<P.Z<<RGB;
+        CardCorners.Add(HasCards ? RGB>>24 : 0);
         if(P.ContainsNaN()) return nullptr;
         Positions[Data.CreateVertex()]=P;
         const FLinearColor C=FLinearColor::FromSRGBColor(FColor((RGB>>16)&255,(RGB>>8)&255,RGB&255));
@@ -62,7 +65,8 @@ UStaticMesh* ReadStreetMesh(const FString& Name, UMaterialInterface* Paint)
         Normals[V]=N;
         Tangents[V]=FVector3f::CrossProduct(N,FMath::Abs(N.Z)>.95f?FVector3f(1,0,0):FVector3f(0,0,1)).GetSafeNormal();
         Signs[V]=1.f;
-        UVs.Set(V,0,FVector2f::ZeroVector);
+        const uint32 Corner=CardCorners[K];
+        UVs.Set(V,0,Corner==0 ? FVector2f(HasCards?2.f:0.f,0.f) : FVector2f(Corner==2 || Corner==3 ? 1.f : 0.f, Corner==1 || Corner==2 ? 1.f : 0.f));
         Colors[V]=Palette[K];
         Corners.Add(V);
         if(Corners.Num()==3)

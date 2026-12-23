@@ -193,7 +193,7 @@ def scan(stem):
     path = folder + '/' + stem
     if not assets.does_asset_exist(path):
         task = u.AssetImportTask()
-        for key, value in dict(filename=str(Path(__file__).with_name('Surfaces') / (stem + '.jpg')),
+        for key, value in dict(filename=str(Path(__file__).with_name('Surfaces') / (stem + ('.png' if stem == 'Bough' else '.jpg'))),
                                destination_path=folder, automated=True, save=True).items():
             task.set_editor_property(key, value)
         tools.import_asset_tasks([task])
@@ -211,7 +211,7 @@ def custom(prop, code, sources, y):
         pin.set_editor_property('input_name', name)
         pins.append(pin)
     target.set_editor_property('inputs', pins)
-    target.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT1 if prop == 'ROUGHNESS'
+    target.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT1 if prop in ('ROUGHNESS','OPACITY_MASK')
                                else u.CustomMaterialOutputType.CMOT_FLOAT3)
     target.set_editor_property('code', code)
     for name, source in sources.items():
@@ -265,3 +265,43 @@ return 1.45*(w.x*Texture2DSample(SurfaceTex,SurfaceTexSampler,p.yz).rgb+
  w.z*Texture2DSample(SurfaceTex,SurfaceTexSampler,p.xy).rgb);
 '''.replace('SIZE_CM','1650.' if name=='RidgeStone' else '310.'),feeds,0)
         save()
+
+mat = material('Woodland')
+if mat:
+    mat.set_editor_property('used_with_instanced_static_meshes', True)
+    mat.set_editor_property('two_sided', True)
+    mat.set_editor_property('blend_mode', u.BlendMode.BLEND_MASKED)
+    uv = node(u.MaterialExpressionTextureCoordinate,-950,-310)
+    spray = tex_object('Bough',-80)
+    custom('OPACITY_MASK', '''
+float cut=Texture2DSample(Spray,SpraySampler,CardUV.xy).a;
+return CardUV.x>1.5 ? 1. : cut;
+''', {'CardUV':uv,'Spray':spray},-420)
+    custom('BASE_COLOR','''
+float3 bark=Texture2DSample(Bark,BarkSampler,float2(Coord.x+Coord.y*.67,-Coord.z)/162.).rgb;
+float3 leaf=Texture2DSample(Spray,SpraySampler,CardUV.xy).rgb;
+return CardUV.x>1.5 ? bark*1.24 : leaf*Pigment*1.75;
+''', {'CardUV':uv,'Spray':spray,'Bark':tex_object('bark_brown_02',130),
+      'Coord':node(u.MaterialExpressionWorldPosition,-950,340),
+      'Pigment':node(u.MaterialExpressionVertexColor,-950,540)},0)
+    save()
+
+for name, stem in [('Dunes','sand_01'), ('Meadow','leafy_grass')]:
+    mat = material(name)
+    if mat:
+        mat.set_editor_property('used_with_instanced_static_meshes', True)
+        custom('BASE_COLOR','''
+float3 detail=Texture2DSample(GroundTex,GroundTexSampler,Coord.xy/330.).rgb;
+float3 macroTint=Texture2DSample(GroundTex,GroundTexSampler,Coord.yx/2700.).rgb;
+return detail*(.88+macroTint*1.6);
+''',{'Coord':node(u.MaterialExpressionWorldPosition,-950,0),'GroundTex':tex_object(stem,210)},0)
+        save()
+
+mat = material('Parkland')
+if mat:
+    custom('BASE_COLOR', Path(__file__).with_name('Parkland.usf').read_text(),
+           {'Coord':node(u.MaterialExpressionWorldPosition,-950,0),
+            'RouteUV':node(u.MaterialExpressionTextureCoordinate,-950,180),
+            'Lawn':tex_object('leafy_grass',360),'Soil':tex_object('forest_floor',540),
+            'Dune':tex_object('sand_01',720),'Tar':tex_object('asphalt_02',900)},0)
+    save()

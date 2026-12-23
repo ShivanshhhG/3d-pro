@@ -402,7 +402,15 @@ void AHarborPilot::AnimateDistrict(float Dt)
         auto OnRoute=[&](double Offset,double AlongCm,double Z)
         {
             if (!InBounds(AlongCm)) return FVector(0,0,-1000000.);
-            return AcrossTown?FVector(AlongCm,X-Offset,Z):FVector(X+Offset,AlongCm,Z);
+            FVector RoutePoint=AcrossTown?FVector(AlongCm,X-Offset,Z):FVector(X+Offset,AlongCm,Z);
+            if (!LocalRoute && GrandPark::Inside(RoutePoint.X,RoutePoint.Y))
+            {
+                if (AcrossTown && GridId==8) RoutePoint.Y=GrandPark::AlongY(AlongCm)-Offset;
+                else if (!AcrossTown && GridId==1) RoutePoint.X=GrandPark::AlongX(AlongCm)+Offset;
+                else return FVector(0,0,-1000000.);
+                RoutePoint.Z+=GrandPark::Height(RoutePoint.X,RoutePoint.Y);
+            }
+            return RoutePoint;
         };
         for(int32 Lane=0;Lane<(LocalRoute?2:1);++Lane)
         for(int32 J=0; J<11; ++J)
@@ -443,12 +451,23 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 const double AlongCm=LocalRoute?Y:MetroGrid::Wrap(PhaseCm+Sign*(Vehicle.Distance+J*4500.),AnchorCm,49500.);
                 Vehicle.Ground=OnRoute(Sign*(LocalRoute?180.+360.*Lane:235.),AlongCm,Road);
                 Vehicle.Yaw=(Sign>0?0.:180.)-(AcrossTown?90.:0.);
+                if (GrandPark::Inside(Vehicle.Ground.X,Vehicle.Ground.Y))
+                {
+                    const FVector Ahead=OnRoute(Sign*235.,AlongCm+Sign*30.,Road);
+                    Vehicle.Yaw=(Ahead-Vehicle.Ground).Rotation().Yaw-90.;
+                }
             }
             if (Vehicle.Ground.Z < -5000. || FVector::DistSquared2D(Focus,Vehicle.Ground)>22500.*22500.) continue;
             const double Travel=Vehicle.Distance;
             const FVector P=Vehicle.Ground;
             const FRotator BodyRotation(0,Vehicle.Yaw,0);
-            const FQuat Heading=BodyRotation.Quaternion();
+            FQuat Heading=BodyRotation.Quaternion();
+            if (GrandPark::Inside(P.X,P.Y))
+            {
+                const FVector GroundUp=FVector(GrandPark::Height(P.X-100,P.Y)-GrandPark::Height(P.X+100,P.Y),
+                    GrandPark::Height(P.X,P.Y-100)-GrandPark::Height(P.X,P.Y+100),200.).GetSafeNormal();
+                Heading=FQuat::FindBetweenNormals(FVector::UpVector,GroundUp)*Heading;
+            }
             auto Place=[&](int32 Type,double Across,double Along,double Up,FVector Size, double Tilt=0.)
             {
                 Frames[Type].Emplace(Heading*FRotator(0,0,Tilt).Quaternion(),
@@ -553,7 +572,9 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 const double Phase=Cycle*2.*PI;
                 const double Swing=FMath::Cos(Phase);
                 const double Fall=Walker.Life<=0?FMath::Clamp((T-Walker.FellAt)*2.6,0.,1.):0.;
-                const FQuat Turn=FRotator(0,(Sign>0?0.:180.)-(AcrossTown?90.:0.),0).Quaternion()*FQuat(FVector::ForwardVector,Fall*1.5707963);
+                const FVector PathAhead=OnRoute(Sign*(LocalRoute?850.:989.),PathCm+Sign*90.,Road);
+                const double WalkYaw=GrandPark::Inside(P.X,P.Y)?(PathAhead-P).Rotation().Yaw-90.:(Sign>0?0.:180.)-(AcrossTown?90.:0.);
+                const FQuat Turn=FRotator(0,WalkYaw,0).Quaternion()*FQuat(FVector::ForwardVector,Fall*1.5707963);
                 const FVector Root=P+FVector(0,0,18*Fall);
                 const FQuat Chest=Turn*FRotator(0,5*Swing,1.6*FMath::Sin(Phase)).Quaternion();
                 const FVector Hip=Root+Turn.RotateVector(FVector(2.*FMath::Sin(Phase),0,75.-2.*FMath::Cos(2.*Phase))*Height);

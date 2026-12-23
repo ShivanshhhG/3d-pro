@@ -84,3 +84,9 @@ The market and bridge remain in the original harbour. The main river lies east o
 The skyline uses repeated building meshes with distance culling and procedural window materials. Moving traffic and pedestrians use a pool near the player, so distant traffic is not a persistent citywide simulation. Vehicles that have been taken or parked keep their position for the session. The city is fictional and uses no real-world street database.
 
 The airport, launch pads, transit buildings and monuments are exterior prototypes. The route map is schematic. The Mac launcher imports [Poly Haven surface scans](Tools/Surfaces/CREDITS.md) on first use.
+
+### Grand Park
+
+Follow the avenue north from the market into the park. Hold M to see the two winding roads. The hills use the same elevation function for the collision mesh, foliage and passing traffic. The city beyond the park retains its street grid. West Beach uses scanned sand.
+
+The four tree meshes and shared branch mask are checked in. Rebuild them with Python and Pillow via `python3 Tools/Woodland.py`. The high byte of each Wood mesh colour stores the leaf card corner, with zero reserved for bark.

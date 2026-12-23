@@ -1,5 +1,6 @@
 #include "Harbor.h"
 #include "StreetContact.h"
+#include "MetroGrid.h"
 #include "Engine/World.h"
 #include "CollisionShape.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -133,13 +134,15 @@ bool AHarborPilot::RideInput(APlayerController* PC,float Dt)
     DriveSpeed=StreetContact::Speed(DriveSpeed,Chauffeur?.36:Throttle,Held(EKeys::SpaceBar)!=0,Step);
     const double ProposedYaw=Vehicle.Yaw+Steer*Step*97.*FMath::Clamp(DriveSpeed/370.,-1.,1.);
     const FRotator Heading(0,ProposedYaw,0);
-    const FVector Next=Vehicle.Ground+Heading.RotateVector(FVector(0,DriveSpeed*Step,0));
+    FVector Next=Vehicle.Ground+Heading.RotateVector(FVector(0,DriveSpeed*Step,0));
+    const bool InPark=GrandPark::Inside(Next.X,Next.Y);
+    if (InPark) Next.Z=-2020.+GrandPark::Height(Next.X,Next.Y);
     FCollisionQueryParams Filter;
     Filter.AddIgnoredActor(this);
     FHitResult FloorHit;
     const bool Grounded=GetWorld()->LineTraceSingleByChannel(FloorHit,Next+FVector(0,0,44),
         Next-FVector(0,0,48),ECC_Visibility,Filter);
-    bool Blocked=!Grounded || GetWorld()->OverlapBlockingTestByChannel(Next+FVector(0,0,Vehicle.Half.Z+18),
+    bool Blocked=!Grounded || GetWorld()->OverlapBlockingTestByChannel(Next+FVector(0,0,Vehicle.Half.Z+(InPark?89:18)),
         Heading.Quaternion(),ECC_Visibility,FCollisionShape::MakeBox(Vehicle.Half),Filter);
     for(int32 N=0;N<Crowd.Num() && !Blocked;++N)
     {

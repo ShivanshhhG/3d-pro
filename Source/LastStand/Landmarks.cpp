@@ -34,7 +34,7 @@ void AHarborPilot::BuildLandmarks(AActor* Host)
     auto* Glass=Pool(Cube,FLinearColor::White,true,Windows);
     auto* Copper=Pool(Cone,{.07f,.42f,.32f});
     auto* Crown=Pool(Round,{.09f,.27f,.25f},true);
-    auto* Tree=Pool(Cone,{.017f,.11f,.058f});
+
     auto* Ice=Pool(Cube,{.26f,1.7f,2.6f},false,Glow);
     auto* Amber=Pool(Ball,{4.f,1.42f,.23f},false,Glow);
     auto* Strip=Pool(Cube,{.91f,.87f,.72f});
@@ -67,15 +67,28 @@ void AHarborPilot::BuildLandmarks(AActor* Host)
     }
     Mountain->CreateMeshSection_LinearColor(0,Points,Faces,Normals,TArray<FVector2D>(),TArray<FLinearColor>(),TArray<FProcMeshTangent>(),true);
     if (Rock) Mountain->SetMaterial(0,Rock);
-    FRandomStream Woods(764);
-    for(int32 I=0;I<4200;++I)
+    // Road distances are signed so interpolation preserves both centre lines.
+    auto* Hills=NewObject<UProceduralMeshComponent>(Host);
+    Hills->SetCollisionProfileName(TEXT("BlockAll"));
+    Hills->SetCanEverAffectNavigation(false);
+    Hills->RegisterComponent();
+    Points.Reset(); Faces.Reset(); Normals.Reset();
+    TArray<FVector2D> RoadUV;
+    constexpr int32 Cells=320;
+    for(int32 J=0;J<=Cells;++J)
+    for(int32 I=0;I<=Cells;++I)
     {
-        const double X=Woods.FRandRange(-84000,119000), Y=Woods.FRandRange(204500,230000);
-        const double Z=ZoneSix::Ridge(X,Y);
-        if (Z>12800) continue;
-        const double Tall=Woods.FRandRange(710,1650);
-        Put(Tree,X,Y,Z+Tall*.36,Tall*.51,Tall*.51,Tall);
+        const double X=GrandPark::Left+GrandPark::Span*I/Cells;
+        const double Y=GrandPark::South+GrandPark::Span*J/Cells;
+        Points.Emplace(X,Y,GrandPark::Height(X,Y)-2020.);
+        RoadUV.Emplace(X-GrandPark::AlongX(Y),Y-GrandPark::AlongY(X));
+        Normals.Add(FVector(GrandPark::Height(X-100,Y)-GrandPark::Height(X+100,Y),
+                            GrandPark::Height(X,Y-100)-GrandPark::Height(X,Y+100),200.).GetSafeNormal());
+        const int32 K=J*(Cells+1)+I;
+        if (I<Cells && J<Cells) Faces.Append({K,K+Cells+1,K+1,K+1,K+Cells+1,K+Cells+2});
     }
+    Hills->CreateMeshSection_LinearColor(0,Points,Faces,Normals,RoadUV,TArray<FLinearColor>(),TArray<FProcMeshTangent>(),true);
+    Hills->SetMaterial(0,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Parkland.Parkland")));
     // Liberty Island, stepped plinth, copper figure and torch.
     Put(Crown,151000,-202000,0,17200,13700,430);
     for(int32 I=0;I<5;++I)

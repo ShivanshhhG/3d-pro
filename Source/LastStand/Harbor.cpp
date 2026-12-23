@@ -1,4 +1,6 @@
 #include "Harbor.h"
+#include "StreetMesh.h"
+#include "UObject/UnrealType.h"
 #include "MetroGrid.h"
 #include "Components/TextRenderComponent.h"
 #include "TimerManager.h"
@@ -97,6 +99,8 @@ void AHarborPilot::BeginPlay()
         StormShell=Dome;
     }
     auto* Sun = SkyPart<UDirectionalLightComponent>(Sky);
+    if (auto* Priority=FindFProperty<FIntProperty>(Sun->GetClass(),TEXT("ForwardShadingPriority")))
+        Priority->SetPropertyValue_InContainer(Sun,1);
     Sun->SetAtmosphereSunLight(true);
     KeySun=Sun;
     auto* Rim = SkyPart<UDirectionalLightComponent>(Sky);
@@ -249,9 +253,11 @@ void AHarborPilot::BeginPlay()
     }
     // West shore. Keep the beach walkable down to the tide line.
     Box({-17700,0,-2090},{17400,28000,140},Slate);
-    Box({-27900,0,-2110},{3000,28000,160},{.81f,.53f,.29f});
+    auto* BeachTop=Box({-27900,0,-2110},{3000,28000,160},{.81f,.53f,.29f});
     Sea->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
-    Box({-30000,0,-2130},{1200,28000,140},{.63f,.37f,.19f});
+    auto* BeachEdge=Box({-30000,0,-2130},{1200,28000,140},{.63f,.37f,.19f});
+    if (auto* SandScan=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Dunes.Dunes")))
+        for (auto* Shelf : {BeachTop,BeachEdge}) Shelf->GetStaticMeshComponent()->SetMaterial(0,SandScan);
     auto* Clay=Batch({.36f,.07f,.044f});
     auto* Indigo=Batch({.04f,.08f,.16f});
     auto* Turf=Batch({.036f,.19f,.11f});
@@ -370,7 +376,11 @@ void AHarborPilot::BeginPlay()
     };
     AddLand(25000,ZoneSix::WestBank,-14000,14000);
     AddLand(ZoneSix::Left,-75000,-14000,14000);
-    AddLand(ZoneSix::Left,ZoneSix::WestBank,14000,ZoneSix::Limit);
+    // Keep the original flat collision surface out of the park.
+    AddLand(ZoneSix::Left,ZoneSix::WestBank,14000,GrandPark::South);
+    AddLand(ZoneSix::Left,ZoneSix::WestBank,GrandPark::South+GrandPark::Span,ZoneSix::Limit);
+    AddLand(ZoneSix::Left,GrandPark::Left,GrandPark::South,GrandPark::South+GrandPark::Span);
+    AddLand(GrandPark::Left+GrandPark::Span,ZoneSix::WestBank,GrandPark::South,GrandPark::South+GrandPark::Span);
     AddLand(ZoneSix::Left,ZoneSix::WestBank,-ZoneSix::Limit,-14000);
     AddLand(ZoneSix::EastBank,ZoneSix::Right,-ZoneSix::Limit,ZoneSix::Limit);
     for (int32 Crossing : ZoneSix::Bridges)
@@ -402,12 +412,40 @@ void AHarborPilot::BeginPlay()
     CityBlocks->SetCullDistances(105000,150000);
     auto* Crowns=Batch({.09f,.16f,.21f});
     Crowns->SetCullDistances(65000,105000);
-    auto* Lawns=Batch({.034f,.23f,.107f});
-    auto* Grove=Batch({.04f,.28f,.14f});
-    Grove->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")));
-    Grove->SetCullDistances(30000,55000);
-    auto* Trunks=Batch({.24f,.11f,.045f});
-    Trunks->SetCullDistances(30000,55000);
+    auto* Lawns=Batch(FLinearColor::White,LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Meadow.Meadow")));
+    auto* BarkLeaves=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Woodland.Woodland"));
+    UInstancedStaticMeshComponent* ForestPools[4];
+    for(int32 I=0;I<4;++I)
+    {
+        auto* Species=Batch(FLinearColor::White,BarkLeaves);
+        Species->SetStaticMesh(ReadStreetMesh(FString::Printf(TEXT("Wood%d"),I),BarkLeaves));
+        Species->SetCastShadow(true);
+        Species->SetCullDistances(54000,91000);
+        ForestPools[I]=Species;
+    }
+    FRandomStream CanopyRng(889);
+    auto Plant=[&](double X,double Y,double Z,bool Alpine)
+    {
+        const int32 Pick=CanopyRng.RandRange(0,99);
+        const int32 Kind=Alpine?3:(Pick<41?0:Pick<77?1:Pick<86?2:3);
+        const double Size=CanopyRng.FRandRange(.61f,1.57f);
+        const double WidthScale=Size*CanopyRng.FRandRange(.73f,1.19f);
+        ForestPools[Kind]->AddInstance(FTransform(FRotator(0,CanopyRng.FRandRange(0,360),0),
+            FVector(X,Y,Z-2020.),FVector(WidthScale,WidthScale,Size)),true);
+    };
+    for(int32 I=0;I<4600;++I)
+    {
+        const double X=CanopyRng.FRandRange(-84000,119000), Y=CanopyRng.FRandRange(204500,230000);
+        const double Z=ZoneSix::Ridge(X,Y);
+        if (Z<12800) Plant(X,Y,Z,true);
+    }
+    for(int32 I=0;I<6800;++I)
+    {
+        const double X=CanopyRng.FRandRange(-55400,31400), Y=CanopyRng.FRandRange(34700,121300);
+        if (FMath::Abs(X-GrandPark::AlongX(Y))<1030 || FMath::Abs(Y-GrandPark::AlongY(X))<1030) continue;
+        const double Density=.5+.26*FMath::Sin(X*.00042)+.24*FMath::Sin(Y*.00031+X*.0002);
+        if (CanopyRng.FRand()<Density) Plant(X,Y,GrandPark::Height(X,Y),Density>.84);
+    }
     auto* LampPosts=Batch({.13f,.18f,.205f});
     auto* Globes=Batch({3.6f,1.55f,.48f},Lamp);
     LampPosts->SetCullDistances(20000,32000);
@@ -424,21 +462,21 @@ void AHarborPilot::BeginPlay()
             ZoneSix::Runway(Left+9000,MidY) || (Column>=11 && Column<17 &&
             ((Row>=11 && Row<=20) || (Row>=-4 && Row<=4))) ||
             (Column==7 && Row>=-8 && Row<=0)) continue;
+        if (GrandPark::Inside(Left+9000,MidY)) continue;
         for(double CornerX : {Left+801.,Left+17199.})
         for(double CornerY : {South+836.,North-836.})
         {
             Detail(LampPosts,{CornerX,CornerY,-1780},{16,16,480});
             Detail(Globes,{CornerX,CornerY,-1535},{64,52,24});
         }
-        const bool Park=(Column>=-2 && Column<=2 && Row>=3 && Row<=12) || BlocksRng.FRand()<.045f;
+        const bool Park=BlocksRng.FRand()<.045f;
         if (Park)
         {
             Detail(Lawns,{Left+9000,MidY,-2017},{15800,North-South-2200,6});
-            for(int32 Tree=0;Tree<38;++Tree)
+            for(int32 Tree=0;Tree<24;++Tree)
             {
                 const FVector Foot(Left+BlocksRng.FRandRange(1550,16450),MidY+BlocksRng.FRandRange(-2600,2600),-2020);
-                Detail(Trunks,Foot+FVector(0,0,207),{46,46,414});
-                Detail(Grove,Foot+FVector(0,0,520),{610,610,BlocksRng.FRandRange(460,820)});
+                Plant(Foot.X,Foot.Y,6,false);
             }
             continue;
         }
@@ -671,7 +709,15 @@ void AHarborHUD::DrawHUD()
         Label(TEXT("ZONE 06   /   SPIDER ISLAND"),-85000,274000);
         Label(TEXT("Summit Ridge"),-44000,231000);
         Label(TEXT("North Heights"),-10000,171000);
-        Label(TEXT("Grand Park"),-52000,84000);
+        for(int32 I=0;I<64;++I)
+        {
+            const double A=GrandPark::Span*I/64., B=GrandPark::Span*(I+1)/64.;
+            const double Ax=GrandPark::Left+A, Bx=GrandPark::Left+B;
+            const double Ay=GrandPark::South+A, By=GrandPark::South+B;
+            DrawLine(MX(Ax),MY(GrandPark::AlongY(Ax)),MX(Bx),MY(GrandPark::AlongY(Bx)),Aqua,1.5f);
+            DrawLine(MX(GrandPark::AlongX(Ay)),MY(Ay),MX(GrandPark::AlongX(By)),MY(By),Aqua,1.5f);
+        }
+        Label(TEXT("Grand Park"),-52000,111000);
         Label(TEXT("Midtown"),-15000,-32000);
         Label(TEXT("East Docks"),63000,-61000);
         Label(TEXT("Liberty Island"),126000,-202000);
