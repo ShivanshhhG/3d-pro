@@ -60,3 +60,11 @@ The Mac launcher runs the included Unreal Python material builder once, using th
 From the start roof, fly 30 metres toward the first ring, then descend into the avenue and look left or right. Traffic runs in both directions. Pedestrians, riders and cars are animated scenery with no collision or driving interaction. The radial webs and spiders are decorative. The harbour water still triggers a retry. Hold C for the front view of the helmet adapted from the supplied reference.
 
 Street actors share instanced mesh batches. Their animation updates at most about 30 times per second, separately from the player's frame rate.
+
+### Night market district
+
+Press **G** to move to the central avenue, **V** to toggle rain, and **R** to return to a flight checkpoint. The launcher generates StreetPaint and Pavement on first use. Look for `District custom meshes active: 1` in the log to verify the high-detail meshes loaded. If the material builder fails, traffic uses the earlier shapes.
+
+The four car meshes and articulated pedestrian parts are checked into Content/District as binary position, colour and triangle data. A packaged build must stage that directory as non-asset data. For editor play no additional downloads are needed.
+
+The heads in Walker0–3 are adapted from [MakeHuman hm08 base.obj](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj), released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) by Data Collection AB, Joel Palmius and Jonas Hauquier. To regenerate the district models run `python3 Tools/DistrictModels.py /path/to/base.obj` with NumPy installed.

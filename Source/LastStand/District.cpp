@@ -1,11 +1,14 @@
 #include "Harbor.h"
+#include "StreetMesh.h"
+#include "Components/TextRenderComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
 {
-enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CountParts };
+enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, JeansPart=SleeveStart+4, ShoePart, RainPart, CountParts };
 constexpr double Streets[]={-3000.,3000.,15000.};
 constexpr double Road=-2020.;
 constexpr int32 Spokes=16;
@@ -36,6 +39,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         Parts->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Parts->SetCanEverAffectNavigation(false);
         Parts->SetCastShadow(Finish!=Lamp);
+        if (Finish==Lamp) Parts->SetReceivesDecals(false);
         Parts->RegisterComponent();
         if (Finish) Parts->SetMaterial(0,Finish);
         if (auto* Paint=Parts->CreateDynamicMaterialInstance(0))
@@ -46,10 +50,26 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         {.012f,.025f,.04f},{.8f,.83f,.88f},{1.f,.43f,.025f},{.65f,.02f,.03f},{.04f,.16f,.28f},
         {.011f,.014f,.018f},{.65f,.32f,.18f},{.14f,.24f,.35f},{4.f,3.6f,2.4f},{3.f,.015f,.006f},
         {.31f,.49f,.55f},{.016f,.012f,.03f},{.04f,2.2f,1.1f}};
-    static_assert(UE_ARRAY_COUNT(Colors)==CountParts);
-    for(int32 I=0;I<CountParts;++I)
+    static_assert(UE_ARRAY_COUNT(Colors)==CarStart);
+    for(int32 I=0;I<CarStart;++I)
         StreetParts.Emplace(Pool(I==Rubber?Tube:(I==Skin||I==Coat||I==ShellBlack?Ball:Cube),
             Colors[I],I==Pearl||I==Tail||I==Pulse?Lamp:Alloy));
+    auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/StreetPaint.StreetPaint"));
+    TArray<UStaticMesh*> Models;
+    for (const TCHAR* Prefix : {TEXT("Car"),TEXT("Walker"),TEXT("Sleeve")})
+        for (int32 J=0;J<4;++J)
+            Models.Add(ReadStreetMesh(FString::Printf(TEXT("%s%d"),Prefix,J),Paint));
+    Models.Add(ReadStreetMesh(TEXT("Jeans"),Paint));
+    Models.Add(ReadStreetMesh(TEXT("Shoes"),Paint));
+    bDetailedTraffic=!Models.Contains(nullptr);
+    UE_LOG(LogTemp,Display,TEXT("District custom meshes active: %d"),int32(bDetailedTraffic));
+    for (auto* Model:Models)
+    {
+        auto* Part=Pool(Model?Model:Cube,FLinearColor::White,nullptr);
+        if (Model) Part->SetMaterial(0,Paint);
+        StreetParts.Emplace(Part);
+    }
+    StreetParts.Emplace(Pool(Cube,{.22f,.32f,.39f},Lamp));
     auto* Web=Pool(Cube,{.46f,.66f,.72f},Lamp);
     auto* Curb=Pool(Cube,{.29f,.32f,.34f},nullptr);
     auto* Stripe=Pool(Cube,{.89f,.81f,.59f},nullptr);
@@ -70,6 +90,58 @@ void AHarborPilot::BuildDistrict(AActor* Host)
                 for(int32 Z=0;Z<4;++Z)
                     Add(Stripe,Base+FVector(-S*283,530.*Z,2),{9,178,2});
             }
+        }
+    }
+    // Street-facing glazing, door frames, fabric canopies and illuminated fascias.
+    UInstancedStaticMeshComponent* Neon[] = { Pool(Cube,{.03f,1.7f,1.5f},Lamp),Pool(Cube,{2.5f,.18f,.46f},Lamp),
+        Pool(Cube,{2.2f,.93f,.12f},Lamp),Pool(Cube,{.36f,.41f,2.2f},Lamp) };
+    auto* Shade=Pool(Cube,{.022f,.035f,.063f},Alloy);
+    auto* BrassTrim=Pool(Cube,{.52f,.32f,.16f},Alloy);
+    auto* Display=Pool(Cube,{.14f,.22f,.25f},Lamp);
+    const TCHAR* Names[]={TEXT("BAY MARKET"),TEXT("KITE COFFEE"),TEXT("NORTH BANK"),TEXT("METRO 24"),
+        TEXT("EMBER"),TEXT("LUNA HOTEL"),TEXT("ATLAS"),TEXT("HALO MUSIC")};
+    for(double X : Streets)
+    for(double S : {-1.,1.})
+    for(int32 J=-6;J<=6;++J)
+    {
+        if (!J) continue;
+        const int32 Index=(J+12+int32(X/2000.)+(S>0?2:0)+8)%8;
+        const FVector Wall(X+S*445,J*2100.,Road);
+        auto Trim=[&](UInstancedStaticMeshComponent* Group,double Inset,double Y,double Z,FVector Size)
+        { Add(Group,Wall+FVector(-S*Inset,Y,Z),Size); };
+        Trim(Display,18,0,158,{9,1110,270});
+        Trim(Shade,22,0,320,{38,1140,75});
+        Trim(Neon[Index%4],47,0,353,{9,1134,5});
+        Trim(Shade,72,0,273,{145,1138,14});
+        Trim(Neon[Index%4],142,0,267,{7,1138,11});
+        for(int32 Bay=-4; Bay<=4; ++Bay)
+            Trim(BrassTrim,28,Bay*133,144,{12,9,262});
+        for(double Side : {-1.,1.})
+        {
+            Trim(Shade,26,Side*66,141,{8,120,243});
+            Trim(Light,31,Side*20,126,{6,4,46});
+            Trim(Shade,30,Side*333,55,{14,384,66});
+            Trim(Light,30,Side*342,234,{14,376,8});
+            Trim(Neon[Index%4],33,Side*486,161,{10,31,88});
+        }
+        auto* Sign=NewObject<UTextRenderComponent>(Host);
+        Sign->SetText(FText::FromString(Names[Index]));
+        Sign->SetWorldSize(47.f);
+        Sign->SetHorizontalAlignment(EHTA_Center);
+        Sign->SetVerticalAlignment(EVRTA_TextCenter);
+        Sign->SetWorldLocationAndRotation(Wall+FVector(-S*47,0,316),FRotator(0,S>0?180:0,0));
+        Sign->SetCastShadow(false);
+        Sign->RegisterComponent();
+        if (X==3000 && FMath::Abs(J)<=3)
+        {
+            auto* Bulb=NewObject<UPointLightComponent>(Host);
+            Bulb->SetMobility(EComponentMobility::Movable);
+            Bulb->SetWorldLocation(Wall+FVector(-S*133,0,240));
+            Bulb->SetLightColor(Index%2?FLinearColor(1,.26f,.14f):FLinearColor(.08f,.75f,1));
+            Bulb->SetIntensity(1250);
+            Bulb->SetAttenuationRadius(610);
+            Bulb->SetCastShadows(false);
+            Bulb->RegisterComponent();
         }
     }
     // Sagging capture spirals on radial frames, anchored to neighbouring towers.
@@ -142,6 +214,16 @@ void AHarborPilot::AnimateDistrict(float Dt)
             }
             else
             {
+                if (bDetailedTraffic)
+                {
+                    Frames[CarStart+(J+int32(X/1000.)+8)%4].Emplace(FRotator(0,Sign>0?0:180,0),P,FVector(1.));
+                    for (double S : {-1.,1.})
+                    {
+                        Place(Pearl,S*65,209,65,{28,5,7});
+                        Place(Tail,S*65,-214,76,{33,4,7});
+                    }
+                    continue;
+                }
                 Place(Paint,0,0,57,{178,403,66});
                 Place(Asphalt,0,-15,108,{158,226,51});
                 Place(Paint,0,-15,136,{155,215,10});
@@ -162,6 +244,29 @@ void AHarborPilot::AnimateDistrict(float Dt)
             Frames[Skin].Emplace(FQuat::Identity,P+FVector(0,0,161),FVector(.26,.27,.32));
             Frames[ShellBlack].Emplace(FQuat::Identity,P+FVector(0,-Sign*3,171),FVector(.28,.28,.16));
             Frames[Coat].Emplace(FQuat::Identity,P+FVector(0,0,115),FVector(.49,.35,.75));
+            if (bDetailedTraffic)
+            {
+                const int32 Style=J%4;
+                const float Height=.94f+.025f*(J%5);
+                const double Angle=Walk*.059+J;
+                const double Swing=FMath::Sin(Angle);
+                const FVector Hip=P+FVector(0,0,(82.+2.*FMath::Abs(Swing))*Height);
+                const FQuat Turn=FRotator(0,Sign>0?0:180,0).Quaternion();
+                Frames[WalkerStart+Style].Emplace(Turn*FRotator(0,5*Swing,0).Quaternion(),
+                    Hip-FVector(0,0,82.*Height),FVector(Height));
+                for(double S : {-1.,1.})
+                {
+                    const double Lift=FMath::Max(0.,S*FMath::Cos(Angle));
+                    const FQuat Upper=Turn*FRotator(0,0,23*S*Swing+10*Lift).Quaternion();
+                    const FVector Socket=Hip+Turn.RotateVector(FVector(S*8,0,0)*Height);
+                    Frames[JeansPart].Emplace(Upper,Socket,FVector(Height));
+                    const FVector Knee=Socket+Upper.RotateVector(FVector(0,0,-41.*Height));
+                    Frames[ShoePart].Emplace(Turn*FRotator(0,0,19*S*Swing-33*Lift).Quaternion(),Knee,FVector(Height));
+                    Frames[SleeveStart+Style].Emplace(Turn*FRotator(S*6,0,-23*S*Swing).Quaternion(),
+                        Hip+Turn.RotateVector(FVector(S*19,0,51)*Height),FVector(Height));
+                }
+                continue;
+            }
             const double Swing=24*FMath::Sin(Walk*.065+J);
             for(double S : {-1.,1.})
             {
@@ -204,10 +309,27 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 FVector(11.65,16.8,.068));
         }
     }
+    // Recycle a deterministic field around the camera in world space.
+    const FVector Observer=GetActorLocation();
+    if (bShowRain)
+    {
+        for(int32 K=0; K<540; ++K)
+        {
+            auto Wrap=[](double Offset){ return Offset-2800.*FMath::FloorToDouble(Offset/2800.)-1400.; };
+            const FVector Drop=Observer+FVector(Wrap(K*941.+T*149.-Observer.X),Wrap(K*1637.+T*66.-Observer.Y),
+                Wrap(K*751.-T*1430.-Observer.Z));
+            Frames[RainPart].Add(Segment(Drop,Drop+FVector(-3,-1.35,29),.65));
+        }
+    }
     for(int32 I=0; I<CountParts; ++I)
     {
         auto* Pool=StreetParts[I].Get();
-        if (!Pool || Frames[I].IsEmpty()) continue;
+        if (!Pool) continue;
+        if (Frames[I].IsEmpty())
+        {
+            if (Pool->GetInstanceCount()>0) Pool->ClearInstances();
+            continue;
+        }
         if (Pool->GetInstanceCount()==0) Pool->AddInstances(Frames[I],false,true);
         else Pool->BatchUpdateInstancesTransforms(0,Frames[I],true,true,true);
     }

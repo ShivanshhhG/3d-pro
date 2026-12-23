@@ -28,6 +28,14 @@ def save():
         raise RuntimeError('Material save failed')
 
 
+mat = material('StreetPaint')
+if mat:
+    output(node(u.MaterialExpressionVertexColor, -520, -180), 'BASE_COLOR')
+    c = node(u.MaterialExpressionConstant, -300, 100)
+    c.set_editor_property('r', .36)
+    output(c, 'ROUGHNESS')
+    save()
+
 for name, metal, rough, glow in [('Alloy', .65, .23, False), ('Glass', .48, .14, False),
                                   ('Lamp', 0, 0, True)]:
     mat = material(name)
@@ -45,6 +53,23 @@ for name, metal, rough, glow in [('Alloy', .65, .23, False), ('Glass', .48, .14,
             c = node(u.MaterialExpressionConstant, -300, 150*i)
             c.set_editor_property('r', val)
             output(c, key)
+    save()
+
+mat = material('Pavement')
+if mat:
+    # Grain and wet areas use absolute centimetres to avoid stretched UVs.
+    pos = node(u.MaterialExpressionWorldPosition, -920, 0)
+    for i, (prop, code) in enumerate([
+        ('BASE_COLOR','float grain = frac(52.982*frac(dot(floor(Pos.xy*.43),float2(.06711,.00584)))); return float3(.031,.038,.048)*(.62+.62*grain);'),
+        ('ROUGHNESS','float2 q=Pos.xy*.014; float wet=sin(q.x+cos(q.y))+sin(q.y*.72+sin(q.x*.6)); return .14+.56*smoothstep(-.6,.55,wet);')]):
+        expr = node(u.MaterialExpressionCustom,-440, i*240)
+        pin = u.CustomInput()
+        pin.set_editor_property('input_name','Pos')
+        expr.set_editor_property('inputs',[pin])
+        expr.set_editor_property('code',code)
+        expr.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT1 if i else u.CustomMaterialOutputType.CMOT_FLOAT3)
+        assert edit.connect_material_expressions(pos,'',expr,'Pos')
+        output(expr,prop)
     save()
 
 mat = material('Eclipse')

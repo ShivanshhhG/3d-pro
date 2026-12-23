@@ -37,6 +37,8 @@ private:
     void BuildDistrict(AActor* Host);
     void AnimateDistrict(float Dt);
     TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> StreetParts;
+    bool bDetailedTraffic=false;
+    bool bShowRain=true;
     float StreetClock=0, StreetStep=0;
     void ToggleJets() { bToggleRequested = true; }
     void Retry() { bRetryRequested = true; }

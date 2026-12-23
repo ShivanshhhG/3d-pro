@@ -166,10 +166,12 @@ void AHarborPilot::BeginPlay()
     }
     Detail(Light,Pad+FVector(0,0,7),{78,420,4});
     FRandomStream Rng(71);
+    auto* Pavement = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Pavement.Pavement"));
     for (int32 I=-4; I<=12; ++I)
     {
         if (I==3 || I==4) continue;
-        Box({I*2000.,0,-2060},{2000,28000,80},{.054f,.066f,.09f});
+        auto* RoadBlock=Box({I*2000.,0,-2060},{2000,28000,80},{.054f,.066f,.09f});
+        if (Pavement) RoadBlock->GetStaticMeshComponent()->SetMaterial(0,Pavement);
         for (int32 K=-6; K<=6; ++K)
         {
             Detail(Light,{I*2000.,K*2100.,-2018},{880,13,3});
@@ -284,6 +286,15 @@ void AHarborPilot::Tick(float Dt)
         if (Inspect) Boom->SetRelativeRotation(FRotator(0,180,0));
         else if (!Boom->GetRelativeRotation().IsNearlyZero()) Boom->SetRelativeRotation(FRotator::ZeroRotator);
     }
+    if (PC->WasInputKeyJustPressed(EKeys::V)) bShowRain=!bShowRain;
+    if (PC->WasInputKeyJustPressed(EKeys::G))
+    {
+        Move->StopMovementImmediately();
+        Move->SetMovementMode(MOVE_Falling);
+        SetActorLocation(FVector(3340,950,-1900),false,nullptr,ETeleportType::TeleportPhysics);
+        PC->SetControlRotation(FRotator(-3,105,0));
+        return;
+    }
     const bool Toggle = bToggleRequested;
     const bool JumpNow = bJumpRequested;
     const bool ResetNow = bRetryRequested;
@@ -376,6 +387,7 @@ void AHarborHUD::DrawHUD()
     DrawRect(FLinearColor(0,.015f,.04f,.84f),22,24,420,73);
     DrawText(TEXT("SPIDER ISLAND    /    01    HARBOUR RUN"),Aqua,36,36);
     DrawText(Goals[Pilot->Stage],FLinearColor::White,36,60,nullptr,1.2f);
+    DrawText(TEXT("G   Street view     V   Rain     C   Inspect suit"),Aqua,36,104);
     DrawLine(X-7,Y,X+7,Y,Aqua,2);
     DrawLine(X,Y-7,X,Y+7,Aqua,2);
     if (Pilot->Stage<3)
