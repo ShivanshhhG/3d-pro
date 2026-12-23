@@ -20,3 +20,23 @@ Commit source, configuration and content. Git LFS handles Unreal assets, maps, F
 ## Mac setup
 
 With Unreal Engine 5.9, Xcode and the Metal Toolchain installed, run `bash StartMac.command` from this directory to build and launch the editor. The script expects Epic’s default install location. Set UE_ENGINE_DIR to the Engine folder for a custom install.
+
+## Harbour Run
+
+Close the editor before rebuilding. Press Play in the Entry map and click the viewport. The city spawns at runtime. The pilot and drone are block models. This course tests movement and aiming.
+
+| Action | Keyboard | Gamepad |
+|---|---|---|
+| Move and look | WASD and mouse | Left and right sticks |
+| Toggle flight | F | Y |
+| Jump or climb | Space | A |
+| Descend | Q | B |
+| Boost | Left Shift | Left bumper |
+| Fire | Left click | Right trigger |
+| Retry | R | Menu |
+
+Climb to the cyan ring, hit the orange cube and drop onto the mint pad by switching off flight. Stop and press Play again for a new run.
+
+### First art exercise
+
+Outside Play mode, use File > Save Current Level As to save a project copy under /Game/Maps/HarbourArt. Place a cube at X 0, Y -950, Z 200 with scale 1, 1, 4 as a rooftop antenna. Save and press Play to check the silhouette. The runtime course uses world coordinates, so leave the Player Start in place. Reopen HarbourArt manually after restarting. Entry remains the default map.

@@ -10,4 +10,4 @@ if [[ ! -f "$build" || ! -d "$editor" ]]; then
     exit 1
 fi
 /bin/bash "$build" LastStandEditor Mac Development "-Project=$project" -WaitMutex
-open -a "$editor" --args "$project"
+open -n "$editor" --args "$project"
