@@ -47,7 +47,7 @@ Quit Unreal Editor, then run `bash PlayMac.command` from the clone. This builds 
 
 ## Input check
 
-Click the game window once. Hold W on the roof. MOVE INPUT should appear under the speed display, even against a wall. Tap F to switch to FLIGHT. Use W with the up/down arrows to steer vertically, or climb with Space and descend with Q. E also fires without using a trackpad button.
+Click the game window once. Hold W on the street. MOVE INPUT should appear under the speed display, even against a wall. Tap F to switch to FLIGHT. Use W with the up/down arrows to steer vertically, or climb with Space and descend with Q. E also fires without using a trackpad button.
 
 ### Storm lighting and suit inspection
 
@@ -57,13 +57,13 @@ The Mac launcher runs the included Unreal Python material builder once, using th
 
 ## Spider district
 
-From the start roof, fly 30 metres toward the first ring, then descend into the avenue and look left or right. Traffic runs in both directions. Pedestrians, riders and cars are animated scenery with no collision or driving interaction. The radial webs and spiders are decorative. The harbour water still triggers a retry. Hold C for the front view of the helmet adapted from the supplied reference.
+Start at the market crossing facing west. Follow the boulevard through the houses and villas to the beach. Turn around and head east to cross the bridge on foot. The flight course is above the same streets. Traffic runs in both directions. Pedestrians, riders and cars are animated scenery with no collision or driving interaction. The radial webs and spiders are decorative. The harbour water still triggers a retry. Hold C for the front view of the helmet adapted from the supplied reference.
 
-Street actors share instanced mesh batches. Their animation updates at most about 30 times per second, separately from the player's frame rate.
+Street actors share instanced mesh batches. Their animation updates at most about 60 times per second, separately from the player's frame rate.
 
 ### Night market district
 
-Press **G** to move to the central avenue, **V** to toggle rain, and **R** to return to a flight checkpoint. The launcher generates StreetPaint and Pavement on first use. Look for `District custom meshes active: 1` in the log to verify the high-detail meshes loaded. If the material builder fails, traffic uses the earlier shapes.
+Walk along the intersecting avenues to find the shops. The launcher generates StreetPaint and Pavement on first use. Look for `District custom meshes active: 1` in the log to verify the high-detail meshes loaded. If the material builder fails, traffic uses the earlier shapes.
 
 The four car meshes and articulated pedestrian parts are checked into Content/District as binary position, colour and triangle data. A packaged build must stage that directory as non-asset data. For editor play no additional downloads are needed.
 
@@ -71,6 +71,6 @@ The heads in Walker0–3 are adapted from [MakeHuman hm08 base.obj](https://gith
 
 ### Lantern avenues
 
-The district starts in clear afternoon light. Press **G** for the shopping avenue, **B** to switch between afternoon and the emerald eclipse, and **V** to switch rain on or off independently. **R** returns to the current flight checkpoint.
+The district starts under an eclipse. Press **B** to switch between afternoon and the emerald eclipse, and **V** to switch rain on or off independently. **R** returns to the current flight checkpoint.
 
 The launcher imports the original generated shop art in Tools/Arcade.png and builds WindowArt and Canopy once. The four panels share a texture, and street trees share two mesh assets generated with Tools/StreetTrees.py. Store windows are decorative. Look above the roadway for moving lanterns and along the pavement for falling petals.

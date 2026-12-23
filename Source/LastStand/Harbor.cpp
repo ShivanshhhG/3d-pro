@@ -1,4 +1,5 @@
 #include "Harbor.h"
+#include "Components/TextRenderComponent.h"
 #include "TimerManager.h"
 #include "GameFramework/DefaultPawn.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -22,7 +23,8 @@
 
 namespace
 {
-const FVector Launch(0,0,110);
+const FVector Launch(-3330,0,-1900);
+const FRotator StreetView(-4,180,0);
 const FVector Beacon(4800,0,1650);
 const FVector Pad(11800,0,600);
 const FVector Target(8800,0,1650);
@@ -152,15 +154,13 @@ void AHarborPilot::BeginPlay()
     auto* Sea=Box({6000,0,-2120},{120000,120000,40},{.018f,.155f,.24f});
     if (auto* Tide=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Tide.Tide")))
         Sea->GetStaticMeshComponent()->SetMaterial(0,Tide);
-    Box({0,0,-1050},{2600,2400,2100},Slate);
-    Box(Pad-FVector(0,0,1350),{2600,2600,2700},Slate);
+    // Keep the central street open underneath the flight course.
+    Box(Pad-FVector(0,0,60),{2600,2400,120},Slate);
     Box(Pad,{1450,1450,8},Mint);
     for (int32 S : {-1,1})
     {
-        Detail(Ice,{0,S*1020.,2},{2520,22,4});
+        Box({11800,S*915.,-770},{800,310,2500},Slate);
         Detail(Light,Pad+FVector(0,S*210.,7),{660,78,4});
-        for (int32 K=0; K<5; ++K)
-            Detail(Brass,{300.+K*185,S*86.,4},{215,22,6},S*42.);
     }
     Detail(Light,Pad+FVector(0,0,7),{78,420,4});
     FRandomStream Rng(71);
@@ -225,17 +225,20 @@ void AHarborPilot::BeginPlay()
         }
     }
     // Bridge across the channel, well below the flight path.
-    Box({7000,0,-1450},{4200,960,128},Slate);
+    Box({7000,0,-2052},{4000,960,64},Slate);
+    for (int32 K=-6;K<=6;++K)
+        Detail(Stone,{7000.+K*300,0,-2019},{164,10,2});
     for (int32 S : {-1,1})
     {
-        Detail(Brass,{7000,460.*S,-1360},{4200,24,60});
+        Box({7000,460.*S,-1965},{4000,24,110},Slate);
+        Detail(Brass,{7000,460.*S,-1906},{4000,29,9});
         for (int32 X : {5600,8400})
             Box({double(X),460.*S,-1050},{145,145,2030},Slate);
         for (int32 K=-14; K<=14; ++K)
         {
-            const double Height=280.+K*K*5.;
-            Detail(Steel,{7000.+K*100,460.*S,-1340+Height/2},{10,12,Height});
-            Detail(Light,{7000.+K*100,460.*S,-1340+Height},{105,18,24});
+            const double Height=845.+K*K*5.;
+            Detail(Steel,{7000.+K*100,460.*S,-1900+Height/2},{10,12,Height});
+            Detail(Light,{7000.+K*100,460.*S,-1900+Height},{105,18,24});
         }
     }
     // West shore. Keep the beach walkable down to the tide line.
@@ -259,16 +262,47 @@ void AHarborPilot::BeginPlay()
         for(double Side : {-1.,1.})
             Detail(Stone,{RoadX+Side*680,0,-2016},{21,28000,8});
     }
+    // A continuous promenade through all three residential streets.
+    auto* Boulevard=Box({-17700,0,-2025},{17400,980,18},Slate);
+    if (Pavement) Boulevard->GetStaticMeshComponent()->SetMaterial(0,Pavement);
+    for(double Side : {-1.,1.})
+    {
+        Detail(Stone,{-17700,Side*475,-2014},{17400,22,5});
+        for(int32 K=0; K<10; ++K)
+        {
+            const FVector Post(-9640.-K*1770,Side*525,-2020);
+            Detail(Frame,Post+FVector(0,0,155),{13,13,310});
+            Detail(Warm,Post+FVector(0,0,312),{33,33,57});
+            Detail(Brass,Post+FVector(0,0,345),{46,46,9});
+        }
+    }
+    for(double Junction : {-4650.,-9700.,-20500.,3650.})
+    {
+        Detail(Frame,{Junction,385,-1870},{13,13,300});
+        Detail(Indigo,{Junction,385,-1740},{14,330,82});
+        Detail(Brass,{Junction,385,-1696},{17,340,7});
+        for(double Facing : {-1.,1.})
+        {
+            auto* Board=NewObject<UTextRenderComponent>(Sky);
+            Board->SetText(FText::FromString(Facing>0?TEXT("WEST BEACH"):TEXT("EAST BRIDGE")));
+            Board->SetWorldSize(35.f);
+            Board->SetHorizontalAlignment(EHTA_Center);
+            Board->SetVerticalAlignment(EVRTA_TextCenter);
+            Board->SetWorldLocationAndRotation({Junction+Facing*9,385,-1740},FRotator(0,Facing>0?0:180,0));
+            Board->RegisterComponent();
+        }
+    }
     for(int32 Row=0;Row<3;++Row)
     for(int32 Lot=-4;Lot<=4;++Lot)
     {
         const bool Villa=Row==2;
         const double W=Villa?2280.:1450.;
         const double H=Villa?790.:410.;
-        const FVector Base(-11600.-Row*5600.,Lot*3040.,-2020);
+        const double LotY=Lot>=0 ? 1830.+2670.*Lot : -2020.+3100.*(Lot+1);
+        const FVector Base(-11600.-Row*5600.,LotY,-2020);
         auto PlaceHome=[&](UInstancedStaticMeshComponent* Group,double X,double Y,double Z,FVector Size)
         { Detail(Group,Base+FVector(X,Y,Z),Size); };
-        PlaceHome(Turf,0,0,2,{4000,2840,4});
+        PlaceHome(Turf,0,0,2,{4000,2630,4});
         PlaceHome(Stone,-1340,0,5,{1360,232,6});
         Box(Base+FVector(0,0,H*.5),{1400,W,H},Lot%2?FLinearColor(.78f,.47f,.26f):FLinearColor(.44f,.64f,.7f));
         auto* Roof=Lot%2?Clay:Indigo;
@@ -352,7 +386,7 @@ void AHarborPilot::ResetPilot()
     Move->SetMovementMode(MOVE_Falling);
     SetActorLocation(Stage==2 ? Beacon : Launch,false,nullptr,ETeleportType::TeleportPhysics);
     if (Stage==2) Move->SetMovementMode(MOVE_Flying);
-    if (Controller) Controller->SetControlRotation(FRotator::ZeroRotator);
+    if (Controller) Controller->SetControlRotation(Stage==2 ? FRotator::ZeroRotator : StreetView);
 }
 
 FVector AHarborPilot::Objective() const
@@ -379,22 +413,6 @@ void AHarborPilot::Tick(float Dt)
     }
     if (PC->WasInputKeyJustPressed(EKeys::B)) SetStreetLight(!bStorm);
     if (PC->WasInputKeyJustPressed(EKeys::V)) bShowRain=!bShowRain;
-    if (PC->WasInputKeyJustPressed(EKeys::H))
-    {
-        Move->StopMovementImmediately();
-        Move->SetMovementMode(MOVE_Flying);
-        SetActorLocation(FVector(-28800,-1730,-1290),false,nullptr,ETeleportType::TeleportPhysics);
-        PC->SetControlRotation(FRotator(-22,72,0));
-        return;
-    }
-    if (PC->WasInputKeyJustPressed(EKeys::G))
-    {
-        Move->StopMovementImmediately();
-        Move->SetMovementMode(MOVE_Falling);
-        SetActorLocation(FVector(3290,1140,-1900),false,nullptr,ETeleportType::TeleportPhysics);
-        PC->SetControlRotation(FRotator(-2,93,0));
-        return;
-    }
     const bool Toggle = bToggleRequested;
     const bool JumpNow = bJumpRequested;
     const bool ResetNow = bRetryRequested;
@@ -501,13 +519,17 @@ void AHarborHUD::DrawHUD()
     const TCHAR* Goals[] = {TEXT("Fly through the cyan ring"),TEXT("Hold fire on the orange cube"),
         TEXT("Switch off flight above the mint pad"),TEXT("Landing confirmed  /  Course complete")};
     DrawRect(FLinearColor(0,.015f,.04f,.84f),22,24,420,73);
-    DrawText(TEXT("SPIDER ISLAND    /    01    HARBOUR RUN"),Aqua,36,36);
-    DrawText(Goals[Pilot->Stage],FLinearColor::White,36,60,nullptr,1.2f);
-    DrawText(TEXT("G   Street     B   Day / storm     V   Rain     C   Suit"),Aqua,36,104);
-    DrawText(TEXT("H   Coast     Hold LMB / E   Heat beam"),Aqua,36,124);
+    const bool Exploring=Pilot->Stage==0 && !Pilot->GetCharacterMovement()->IsFlying();
+    DrawText(Exploring?TEXT("SPIDER ISLAND    /    FREE ROAM"):TEXT("SPIDER ISLAND    /    01    HARBOUR RUN"),Aqua,36,36);
+    const double East=Pilot->GetActorLocation().X;
+    const TCHAR* DistrictName=East<-26400?TEXT("West Beach"):East<-20500?TEXT("Seafront Villas"):
+        East<-9000?TEXT("Garden Quarter"):East<5000?TEXT("Market District"):East<9000?TEXT("Harbour Bridge"):TEXT("East Bank");
+    DrawText(Exploring?DistrictName:Goals[Pilot->Stage],FLinearColor::White,36,60,nullptr,1.2f);
+    DrawText(TEXT("B   Day / storm     V   Rain     C   Suit"),Aqua,36,104);
+    DrawText(TEXT("Hold LMB / E   Heat beam"),Aqua,36,124);
     DrawLine(X-7,Y,X+7,Y,Aqua,2);
     DrawLine(X,Y-7,X,Y+7,Aqua,2);
-    if (Pilot->Stage<3)
+    if (!Exploring && Pilot->Stage<3)
     {
         FVector2D Screen;
         const FVector Goal = Pilot->Objective();
@@ -550,7 +572,7 @@ void UHarborStartup::OnWorldBeginPlay(UWorld& InWorld)
         if (auto* Pilot = World->SpawnActor<AHarborPilot>(Launch,FRotator::ZeroRotator,Options))
         {
             PC->Possess(Pilot);
-            PC->SetControlRotation(FRotator::ZeroRotator);
+            PC->SetControlRotation(StreetView);
             PC->ClientSetHUD(AHarborHUD::StaticClass());
             if (Original) Original->Destroy();
         }
