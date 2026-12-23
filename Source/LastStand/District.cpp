@@ -9,7 +9,7 @@
 
 namespace
 {
-enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, JeansPart=SleeveStart+4, ShoePart, RainPart, PetalPart, AmberPart, CountParts };
+enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, JeansPart=SleeveStart+4, ShoePart, RainPart, PetalPart, AmberPart, BannerPart, HemPart, CountParts };
 constexpr double Streets[]={-3000.,3000.,15000.};
 constexpr double Road=-2020.;
 constexpr int32 Spokes=16;
@@ -73,6 +73,8 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     StreetParts.Emplace(Pool(Cube,{.22f,.32f,.39f},Lamp));
     StreetParts.Emplace(Pool(Ball,{1.46f,.44f,.58f},Lamp));
     StreetParts.Emplace(Pool(Ball,{3.1f,1.17f,.34f},Lamp));
+    StreetParts.Emplace(Pool(Cube,{.015f,.26f,.32f},nullptr));
+    StreetParts.Emplace(Pool(Cube,{.96f,.58f,.13f},Alloy));
     auto* Web=Pool(Cube,{.46f,.66f,.72f},Lamp);
     auto* Curb=Pool(Cube,{.29f,.32f,.34f},nullptr);
     auto* Stripe=Pool(Cube,{.89f,.81f,.59f},nullptr);
@@ -128,6 +130,11 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     if (TreeA) Pink->SetMaterial(0,Leaves?Leaves:Paint);
     if (TreeB) Green->SetMaterial(0,Leaves?Leaves:Paint);
     auto* Pavestone=Pool(Cube,{.52f,.49f,.44f},nullptr);
+    if (auto* Stone=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Promenade.Promenade")))
+        Pavestone->SetMaterial(0,Stone);
+    auto* Ivy=Pool(Ball,{.035f,.26f,.135f},nullptr);
+    auto* Lime=Pool(Ball,{.29f,.62f,.115f},nullptr);
+    auto* Flowers=Pool(Ball,{1.f,.22f,.37f},nullptr);
     FRandomStream Garden(441);
     for(double X : Streets)
     {
@@ -198,8 +205,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         Trim(Display,18,0,158,{9,1110,270});
         Trim(Shade,22,0,371,{42,1140,78});
         Trim(Neon[Index%4],47,0,353,{9,1134,5});
-        Trim(Shade,72,0,273,{145,1138,14});
-        Trim(Neon[Index%4],142,0,267,{7,1138,11});
+
         for(int32 Bay=-4; Bay<=4; ++Bay)
             Trim(BrassTrim,28,Bay*133,144,{12,9,262});
         for(double Side : {-1.,1.})
@@ -211,6 +217,47 @@ void AHarborPilot::BuildDistrict(AActor* Host)
             Trim(Neon[Index%4],33,Side*486,161,{10,31,88});
         }
         const int32 Style=Index%4;
+        // A recessed gallery behind three limestone arches.
+        Trim(Edge,20,0,623,{28,1130,380});
+        for(int32 Bay=-1; Bay<=1; ++Bay)
+        {
+            const double Y=Bay*370.;
+            Window(Wall+FVector(-S*39,Y,585),S,(Style+1)%4);
+            for(double Offset : {-102.,102.})
+                Trim(Cloth[Style],42,Y+Offset,585,{11,20,202});
+            auto ArcPoint=[&](double A)
+            {
+                return Wall+FVector(-S*54,Y+185*FMath::Cos(A),630+165*FMath::Sin(A));
+            };
+            for(int32 Slice=0; Slice<12; ++Slice)
+                Cream->AddInstance(Segment(ArcPoint(Slice*PI/12.),ArcPoint((Slice+1)*PI/12.),24),true);
+            Trim(BrassTrim,67,Y,788,{11,31,44});
+        }
+        for(int32 Post=0; Post<4; ++Post)
+        {
+            const double Y=Post*370.-555;
+            Trim(Cream,54,Y,535,{32,31,198});
+            Trim(Cream,54,Y,630,{47,51,20});
+            Trim(BrassTrim,54,Y,615,{38,38,9});
+        }
+        Trim(Cream,70,0,445,{141,1150,23});
+        Trim(Edge,130,0,500,{8,1140,8});
+        Trim(BrassTrim,130,0,549,{11,1140,10});
+        for(int32 Rail=-16; Rail<=16; ++Rail)
+            Trim(Edge,130,Rail*35.,500,{5,5,94});
+        for(double End : {-1.,1.})
+        {
+            Trim(Cedar,135,End*369,469,{49,245,48});
+            for(int32 Sprig=-4; Sprig<=4; ++Sprig)
+            {
+                const double Y=End*369+Sprig*27.;
+                const double Drop=Garden.FRandRange(24.f,112.f);
+                Add(Ivy,Wall+FVector(-S*163,Y,505-Drop*.5),{39,39,Drop});
+                Add(Lime,Wall+FVector(-S*148,Y,503),{51,43,39});
+                Add(Flowers,Wall+FVector(-S*171,Y,514+Garden.FRandRange(-9.f,9.f)),{19,21,17});
+            }
+        }
+        Trim(BrassTrim,149,551,412,{200,8,9});
         // Pitch each canvas band down to the scalloped edge.
         for(int32 Band=-11;Band<=11;++Band)
         {
@@ -246,7 +293,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
             auto* Bulb=NewObject<UPointLightComponent>(Host);
             Bulb->SetMobility(EComponentMobility::Movable);
             Bulb->SetWorldLocation(Wall+FVector(-S*133,0,240));
-            Bulb->SetLightColor(Index%2?FLinearColor(1,.26f,.14f):FLinearColor(.08f,.75f,1));
+            Bulb->SetLightColor(Index%2?FLinearColor(1,.43f,.16f):FLinearColor(1,.69f,.32f));
             Bulb->SetIntensity(1250);
             Bulb->SetAttenuationRadius(610);
             Bulb->SetCastShadows(false);
@@ -437,6 +484,23 @@ void AHarborPilot::AnimateDistrict(float Dt)
         const double Breeze=FMath::Sin(1.7*T+Row+.38*K);
         const FVector LightPos(X+K*75.+Breeze*4,Row*2100.+420,Road+581+3.6*K*K);
         Frames[AmberPart].Emplace(FRotator(10*Breeze,0,0),LightPos,FVector(.34,.34,.48));
+    }
+    // Hinged strips share endpoints so each banner stays pinned to its pole.
+    for(double X : Streets)
+    for(double S : {-1.,1.})
+    for(int32 J=-6;J<=6;++J)
+    {
+        if (!J) continue;
+        FVector Pin(X+S*245,J*2100.+551,Road+412);
+        const double Phase=T*2.5+X*.001+J*1.35+S;
+        for(int32 K=0;K<9;++K)
+        {
+            const double Angle=.11+.036*K*FMath::Sin(Phase-K*.46)+.08*FMath::Sin(Phase*1.7);
+            const FVector Next=Pin+FVector(0,17*FMath::Sin(Angle),-17*FMath::Cos(Angle));
+            Frames[K==7?HemPart:BannerPart].Emplace(FRotator(0,0,FMath::RadiansToDegrees(Angle)),
+                (Pin+Next)*.5,FVector(.78,.026,.176));
+            Pin=Next;
+        }
     }
     // Drifting blossom petals. Fade their motion into the faster rain field.
     for(int32 K=0;K<216;++K)

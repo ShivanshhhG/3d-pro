@@ -160,7 +160,7 @@ void AHarborPilot::BeginPlay()
     }
     Detail(Light,Pad+FVector(0,0,7),{78,420,4});
     FRandomStream Rng(71);
-    auto* Pavement = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Pavement.Pavement"));
+    auto* Pavement = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Promenade.Promenade"));
     for (int32 I=-4; I<=12; ++I)
     {
         if (I==3 || I==4) continue;

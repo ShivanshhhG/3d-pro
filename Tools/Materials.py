@@ -55,12 +55,13 @@ for name, metal, rough, glow in [('Alloy', .65, .23, False), ('Glass', .48, .14,
             output(c, key)
     save()
 
-mat = material('Pavement')
+mat = material('Promenade')
 if mat:
-    # Grain and wet areas use absolute centimetres to avoid stretched UVs.
+    mat.set_editor_property('used_with_instanced_static_meshes', True)
+    stone = Path(__file__).with_name('Promenade.usf').read_text()
     pos = node(u.MaterialExpressionWorldPosition, -920, 0)
     for i, (prop, code) in enumerate([
-        ('BASE_COLOR','float grain = frac(52.982*frac(dot(floor(Pos.xy*.43),float2(.06711,.00584)))); return float3(.031,.038,.048)*(.62+.62*grain);'),
+        ('BASE_COLOR', stone),
         ('ROUGHNESS','float2 q=Pos.xy*.014; float wet=sin(q.x+cos(q.y))+sin(q.y*.72+sin(q.x*.6)); return .14+.56*smoothstep(-.6,.55,wet);')]):
         expr = node(u.MaterialExpressionCustom,-440, i*240)
         pin = u.CustomInput()

@@ -1,0 +1,24 @@
+// Centimetre-scale running bond with limestone borders along each avenue.
+float2 p = Pos.xy;
+float side = min(abs(abs(p.x)-3000.),abs(p.x-15000.));
+float walkMask = step(272.,side);
+float2 sizeCm = lerp(float2(72.,36.),float2(46.,59.5),walkMask);
+float2 uv = p/sizeCm;
+uv.x += frac(floor(uv.y)*.5);
+float2 cell = floor(uv);
+float tint = frac(52.982*frac(dot(cell,float2(.06711,.00584))));
+float2 d = (.5-abs(frac(uv)-.5))*sizeCm;
+float seam = min(d.x,d.y);
+float footprint = length(fwidth(p));
+float aa = clamp(footprint,.1,5.);
+float face = smoothstep(.32-aa*.5,.65+aa*.5,seam);
+float grain = frac(52.982*frac(dot(floor(p*.68),float2(.06711,.00584))));
+float wash = .035*sin(p.x*.061+sin(p.y*.12))+.03*cos(dot(p,float2(.11,.035)));
+float3 stone = lerp(float3(.30,.32,.39),float3(.52,.45,.39),tint);
+stone = lerp(stone,lerp(float3(.58,.34,.26),float3(.84,.64,.47),tint),walkMask);
+float border = abs(side-281.);
+if (border<10.) stone=float3(.87,.76,.55);
+if (abs(border-11.)<1.5) stone=float3(.11,.20,.24);
+float bevel = face*(1.-smoothstep(.8,2.2,seam))*(frac(uv.y)<.5?1.:-.5);
+float3 detail = stone*(.94+wash+.10*grain+.19*bevel)*lerp(.52,1.,face);
+return lerp(detail,stone*.94,smoothstep(2.,12.,footprint));
