@@ -355,7 +355,10 @@ void AHarborPilot::AnimateDistrict(float Dt)
     StreetClock+=Dt;
     StreetStep+=Dt;
     if (StreetParts.Num()!=CountParts || StreetStep<.016f) return;
+    const double Elapsed=StreetStep;
     StreetStep=0;
+    Crowd.SetNum(UE_ARRAY_COUNT(Streets)*2*(22+18));
+    int32 Slot=0;
     const double T=StreetClock;
     TArray<FTransform> Frames[CountParts];
     for(double X : Streets)
@@ -365,17 +368,68 @@ void AHarborPilot::AnimateDistrict(float Dt)
         for(int32 J=0; J<11; ++J)
         {
             const bool Bike=J%4==1;
-            const double Travel=T*(Lane?705.:1020.);
-            const double Y=Sign*(FMath::Fmod(Travel+J*2390.+X+26000.+Lane*1220.,26300.)-13150.);
-            const FVector P(X+Sign*(180.+360.*Lane),Y,Road);
+            auto& Vehicle=Crowd[Slot++];
+            const int32 BodyType=(J+J/4+Lane+int32(X/1000.)+8)%4;
+            const double Roof[]={192,150,114,214};
+            const double Nose[]={231,219,226,252};
+            Vehicle.Bike=Bike;
+            Vehicle.Half=Bike?FVector(38,105,82):FVector(100,Nose[BodyType],Roof[BodyType]*.5);
+            if (!Vehicle.Parked)
+            {
+                double Advance=Elapsed*(Lane?705.:1020.);
+                // Keep a buffer in front of the bumper, including when a car is left in a lane.
+                if (Vehicle.Distance>0.)
+                {
+                    auto YieldTo=[&](const FVector& Point,double Width,double Length)
+                    {
+                        const FVector Gap=Point-Vehicle.Ground;
+                        if (FMath::Abs(Gap.Z)>180. || FMath::Abs(Gap.X)>Width+Vehicle.Half.X) return;
+                        const double AheadCm=Sign*Gap.Y;
+                        if (AheadCm>0.)
+                            Advance=FMath::Min(Advance,FMath::Max(0.,AheadCm-Length-Vehicle.Half.Y-72.));
+                    };
+                    if (Riding==INDEX_NONE) YieldTo(GetActorLocation(),45.,45.);
+                    for (const auto& Obstacle:Crowd)
+                    {
+                        if (&Obstacle==&Vehicle || Obstacle.Person || Obstacle.Distance<=0.) continue;
+                        if (Obstacle.Life<=0 && T-Obstacle.FellAt>=12.) continue;
+                        YieldTo(Obstacle.Ground,Obstacle.Half.X,Obstacle.Half.Y);
+                    }
+                }
+                Vehicle.Distance+=Advance;
+                const double Y=Sign*(FMath::Fmod(Vehicle.Distance+J*2390.+X+26000.+Lane*1220.,26300.)-13150.);
+                Vehicle.Ground=FVector(X+Sign*(180.+360.*Lane),Y,Road);
+                Vehicle.Yaw=Sign>0?0:180;
+            }
+            const double Travel=Vehicle.Distance;
+            const FVector P=Vehicle.Ground;
+            const FRotator BodyRotation(0,Vehicle.Yaw,0);
+            const FQuat Heading=BodyRotation.Quaternion();
             auto Place=[&](int32 Type,double Across,double Along,double Up,FVector Size, double Tilt=0.)
             {
-                Frames[Type].Emplace(FRotator(0,0,Tilt),P+FVector(Across,Sign*Along,Up),Size*.01);
+                Frames[Type].Emplace(Heading*FRotator(0,0,Tilt).Quaternion(),
+                    P+Heading.RotateVector(FVector(Across,Along,Up)),Size*.01);
             };
+            if (Vehicle.Life<80 && (Vehicle.Life>0 || T-Vehicle.FellAt<5.))
+            {
+                for(int32 Puff=0;Puff<6;++Puff)
+                {
+                    const double Smoke=FMath::Fmod(T*1.35+Puff/6.,1.);
+                    Place(ShellBlack,Smoke*36,Vehicle.Half.Y*.7,65+Smoke*225,FVector(32+Smoke*86));
+                    if (Vehicle.Life<35)
+                        Place(FireFX,Puff*12-30,Vehicle.Half.Y*.5,85,{28,42,95+42*FMath::Sin(T*23+Puff)});
+                }
+            }
+            if (Vehicle.Life<=0)
+            {
+                if (T-Vehicle.FellAt<12.)
+                    Place(Asphalt,0,0,38,{Vehicle.Half.X*1.9,Vehicle.Half.Y*1.85,68},8);
+                continue;
+            }
             const int32 Paint=Ivory+J%4;
             if (Bike && bDetailedTraffic)
             {
-                Frames[BikeStart+J/4].Emplace(FRotator(0,Sign>0?0:180,0),P,FVector(1.));
+                Frames[BikeStart+J/4].Emplace(Heading,P,FVector(1.));
                 Place(Pearl,0,63,89,{16,4,16});
                 Place(Tail,0,-74,74,{15,4,5});
                 continue;
@@ -401,12 +455,9 @@ void AHarborPilot::AnimateDistrict(float Dt)
             {
                 if (bDetailedTraffic)
                 {
-                    const int32 BodyType=(J+J/4+Lane+int32(X/1000.)+8)%4;
-                    const double Nose[]={231,219,226,252};
                     const double LampZ[]={81,65,51,77};
                     const double Axles[]={147,140,146,161};
                     const double Radius=BodyType==0?37.:33.;
-                    const FQuat Heading=FRotator(0,Sign>0?0:180,0).Quaternion();
                     Frames[CarStart+BodyType].Emplace(Heading,P,FVector(1.));
                     for (double S : {-1.,1.})
                     {
@@ -414,7 +465,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
                         Place(Tail,S*57,-Nose[BodyType]-1,LampZ[BodyType],{46,3,4});
                         for (double Axle : {-1.,1.})
                         {
-                            const FVector Hub=P+FVector(S*83,Axle*Axles[BodyType],Radius);
+                            const FVector Hub=P+Heading.RotateVector(FVector(S*83,Axle*Axles[BodyType],Radius));
                             Frames[RimPart].Emplace(Heading*FQuat(FVector::ForwardVector,-Travel/Radius),
                                 Hub,FVector(1.,Radius/33.,Radius/33.));
                         }
@@ -437,9 +488,16 @@ void AHarborPilot::AnimateDistrict(float Dt)
         for(int32 J=0; J<18; ++J)
         {
             const double Seed=J*2.39996+X*.001+Sign;
-            const double Walk=T*116.+44.*FMath::Sin(.47*T+Seed);
+            auto& Walker=Crowd[Slot++];
+            Walker.Person=true;
+            Walker.Half=FVector(26,24,88);
+            if (Walker.Life<=0 && T-Walker.FellAt>12.) continue;
+            if (Walker.Life>0 && T>=Walker.StopUntil)
+                Walker.Distance+=Elapsed*(T<Walker.PanicUntil?316.:116.+21.*FMath::Cos(.47*T+Seed));
+            const double Walk=Walker.Distance;
             const double Along=Sign*(FMath::Fmod(Walk+J*1470.+X+26000.,26500.)-13250.);
             const FVector P(X+Sign*(850.+24.*FMath::Sin(Seed+.002*Walk)),Along,Road+11.5);
+            Walker.Ground=P;
             if (bDetailedTraffic)
             {
                 const int32 Style=J%4;
@@ -448,9 +506,11 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 const double Cycle=Walk/(PedestrianStrideCm*Height)+J*.37;
                 const double Phase=Cycle*2.*PI;
                 const double Swing=FMath::Cos(Phase);
-                const FQuat Turn=FRotator(0,Sign>0?0:180,0).Quaternion();
+                const double Fall=Walker.Life<=0?FMath::Clamp((T-Walker.FellAt)*2.6,0.,1.):0.;
+                const FQuat Turn=FRotator(0,Sign>0?0:180,0).Quaternion()*FQuat(FVector::ForwardVector,Fall*1.5707963);
+                const FVector Root=P+FVector(0,0,18*Fall);
                 const FQuat Chest=Turn*FRotator(0,5*Swing,1.6*FMath::Sin(Phase)).Quaternion();
-                const FVector Hip=P+Turn.RotateVector(FVector(2.*FMath::Sin(Phase),0,75.-2.*FMath::Cos(2.*Phase))*Height);
+                const FVector Hip=Root+Turn.RotateVector(FVector(2.*FMath::Sin(Phase),0,75.-2.*FMath::Cos(2.*Phase))*Height);
                 Frames[WalkerStart+Style].Emplace(Chest,Hip-Chest.RotateVector(FVector(0,0,82.*Height)),FVector(Height));
                 for(double S : {-1.,1.})
                 {
@@ -470,7 +530,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
                     const FVector Knee=Socket+Upper.RotateVector(FVector(0,0,-40.*Height));
                     Frames[JeansPart].Emplace(Upper,Socket,FVector(Height));
                     Frames[ShinPart].Emplace(Turn*FQuat(FVector::ForwardVector,Calf),Knee,FVector(Height));
-                    const FVector Foot=P+Turn.RotateVector(FVector(S*8,Reach,6.+Lift)*Height);
+                    const FVector Foot=Root+Turn.RotateVector(FVector(S*8,Reach,6.+Lift)*Height);
                     Frames[ShoePart].Emplace(Turn*FQuat(FVector::ForwardVector,-.22*FMath::Sin(2.*PI*V)),Foot,FVector(Height));
                     const FVector Shoulder=Hip+Chest.RotateVector(FVector(S*19,0,51)*Height);
                     const FQuat Arm=Turn*FRotator(S*6,0,7.+17.*S*Swing).Quaternion();
@@ -491,6 +551,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
             }
         }
     }
+    check(Slot==Crowd.Num());
     for(auto& Wheel : Frames[Rubber]) Wheel.SetRotation(FRotator(90,0,0).Quaternion());
     for(int32 I=0; I<20; ++I)
     {

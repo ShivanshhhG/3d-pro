@@ -57,7 +57,9 @@ The Mac launcher runs the included Unreal Python material builder once, using th
 
 ## Spider district
 
-Start at the market crossing facing west. Follow the boulevard through the houses and villas to the beach. Turn around and head east to cross the bridge on foot. The flight course is above the same streets. Traffic runs in both directions. Pedestrians, riders and cars are animated scenery with no collision or driving interaction. The radial webs and spiders are decorative. The harbour water still triggers a retry. Hold C for the front view of the helmet adapted from the supplied reference.
+Start at the market crossing facing west. Follow the boulevard through the houses and villas to the beach. Turn around and head east to cross the bridge on foot. The flight course is above the same streets. Traffic runs in both directions. Approach traffic on foot. X takes the nearest vehicle or greets a nearby pedestrian. Z pays $10 from a $100 session wallet for a driver to continue along the avenue. Steering or braking takes manual control. Use W/S for acceleration and reverse, A/D for steering, Space for braking and X to get out. Vehicles stay where you leave them.
+
+On foot or in flight, hold E or left click to fire. Traffic and pedestrians have individual health. Damage stops vehicles, which smoke and explode at zero health. Blasts affect nearby people and traffic. Pedestrians flee nearby impacts and can fall when killed. Vehicle impacts can damage pedestrians and other vehicles. Traffic uses simplified collision bounds, not a rigid-body simulation. The radial webs and spiders are decorative. The harbour water still triggers a retry. Hold C for the front view of the helmet adapted from the supplied reference.
 
 Street actors share instanced mesh batches. Their animation updates at most about 60 times per second, separately from the player's frame rate.
 

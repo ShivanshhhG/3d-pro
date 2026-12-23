@@ -21,6 +21,15 @@ public:
     AHarborMode();
 };
 
+struct FStreetParticipant
+{
+    FVector Ground=FVector::ZeroVector;
+    FVector Half=FVector::ZeroVector;
+    double Yaw=0, Distance=0;
+    float Life=100, PanicUntil=0, StopUntil=0, FellAt=0;
+    bool Person=false, Bike=false, Parked=false;
+};
+
 UCLASS()
 class AHarborPilot : public ACharacter
 {
@@ -33,6 +42,15 @@ public:
     int32 Stage = 0;
     FVector Objective() const;
 private:
+    friend class AHarborHUD;
+    TArray<FStreetParticipant> Crowd;
+    int32 Riding=INDEX_NONE, Wallet=100;
+    double DriveSpeed=0;
+    bool Chauffeur=false;
+    FString StreetPrompt;
+    void HurtStreet(int32 Id, float Amount);
+    bool StreetRay(FVector Eye, FVector Direction, float Dt);
+    bool RideInput(APlayerController* PC,float Dt);
     TWeakObjectPtr<AActor> Drone;
     float BankAngle=0, AimBlend=0, HeatTime=0, BurstAge=2;
     bool bHeating=false, bContact=false;

@@ -416,6 +416,7 @@ void AHarborPilot::Tick(float Dt)
     }
     if (PC->WasInputKeyJustPressed(EKeys::B)) SetStreetLight(!bStorm);
     if (PC->WasInputKeyJustPressed(EKeys::V)) bShowRain=!bShowRain;
+    if (RideInput(PC,Dt)) return;
     const bool Toggle = bToggleRequested;
     const bool JumpNow = bJumpRequested;
     const bool ResetNow = bRetryRequested;
@@ -482,9 +483,14 @@ void AHarborPilot::Tick(float Dt)
         FCollisionQueryParams Params;
         Params.AddIgnoredActor(this);
         bContact=GetWorld()->LineTraceSingleByChannel(Hit,Eye,BeamEnd,ECC_Visibility,Params);
-        if (bContact)
+        if (bContact) BeamEnd=Hit.ImpactPoint;
+        if (StreetRay(Eye,View.Vector(),Dt))
         {
-            BeamEnd=Hit.ImpactPoint;
+            bContact=true;
+            HeatTime=0;
+        }
+        else if (bContact)
+        {
             SurfaceNormal=Hit.ImpactNormal;
             auto* Victim=Hit.GetActor();
             const bool Mission=Stage==1 && Drone.IsValid() && Victim==Drone.Get();
@@ -542,6 +548,13 @@ void AHarborHUD::DrawHUD()
                 FMath::Clamp(float(Screen.X)-30,10.f,X*2-95),FMath::Clamp(float(Screen.Y)-44,100.f,Y*2-70));
         else DrawText(TEXT("Turn around"),Aqua,X-45,Y+36);
     }
+    if (!Pilot->StreetPrompt.IsEmpty())
+    {
+        DrawRect(FLinearColor(.01f,.02f,.04f,.9f),X-265,Y*2-122,530,40);
+        DrawText(Pilot->StreetPrompt,Aqua,X-250,Y*2-112,nullptr,1.2f);
+    }
+    DrawText(FString::Printf(TEXT("$%d"),Pilot->Wallet),Aqua,36,148);
+    if (Pilot->Riding!=INDEX_NONE) return;
     const float Speed = Pilot->GetVelocity().Size()*.036f;
     const bool Airborne = Pilot->GetCharacterMovement()->IsFlying();
     DrawRect(FLinearColor(.01f,.03f,.06f,.86f),X*2-220,24,198,54);
