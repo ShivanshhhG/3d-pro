@@ -10,6 +10,17 @@ if [[ ! -f "$build" || ! -d "$editor" ]]; then
     exit 1
 fi
 /bin/bash "$build" LastStandEditor Mac Development "-Project=$project" -WaitMutex
+if [[ ! -f Content/HarborGenerated/.storm-v1 ]]; then
+    echo "Creating local armour, glass and storm materials..."
+    if "$editor/Contents/MacOS/UnrealEditor" "$project" -run=pythonscript \
+        "-script=$PWD/Tools/Materials.py" -unattended -nop4 -nosplash -nullrhi -stdout &&
+        [[ -f Content/HarborGenerated/Eclipse.uasset && -f Content/HarborGenerated/Alloy.uasset &&
+           -f Content/HarborGenerated/Glass.uasset && -f Content/HarborGenerated/Lamp.uasset ]]; then
+        touch Content/HarborGenerated/.storm-v1
+    else
+        echo "Material setup incomplete. Using available materials and built-in fallbacks."
+    fi
+fi
 if [[ "${1:-}" == "--play" ]]; then
     exec "$editor/Contents/MacOS/UnrealEditor" "$project" \
         '/Engine/Maps/Entry?game=/Script/LastStand.HarborMode' \

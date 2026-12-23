@@ -8,3 +8,4 @@ Saved/
 *.VC.db
 *.xcodeproj/
 *.xcworkspace/
+/Content/HarborGenerated/

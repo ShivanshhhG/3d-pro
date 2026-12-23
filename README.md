@@ -48,3 +48,9 @@ Quit Unreal Editor, then run `bash PlayMac.command` from the clone. This builds 
 ## Input check
 
 Click the game window once. Hold W on the roof. MOVE INPUT should appear under the speed display, even against a wall. Tap F to switch to FLIGHT. Use W with the up/down arrows to steer vertically, or climb with Space and descend with Q. E also fires without using a trackpad button.
+
+### Storm lighting and suit inspection
+
+Hold C while standing still to face the camera. The normal chase view returns on release. The armour is a procedural interpretation of the supplied front view. Back plates and joint detailing are original.
+
+The Mac launcher runs the included Unreal Python material builder once, using the bundled Python editor plugin. It creates local assets under Content/HarborGenerated. The first run can take longer during shader compilation. If a material is missing the launcher reports incomplete setup and retries on the next launch. The editor project uses these generated materials locally. Build them before cooking on another platform.

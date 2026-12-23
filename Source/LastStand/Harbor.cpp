@@ -83,18 +83,28 @@ void AHarborPilot::BeginPlay()
     UWorld* World = GetWorld();
     auto* Sky = World->SpawnActor<AActor>();
     SkyPart<USkyAtmosphereComponent>(Sky);
+    if (auto* Storm=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Eclipse.Eclipse")))
+    {
+        auto* Dome=SkyPart<UStaticMeshComponent>(Sky);
+        Dome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Dome->SetCastShadow(false);
+        Dome->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+        Dome->SetWorldScale3D(FVector(6500.));
+        Dome->SetMaterial(0,Storm);
+    }
     auto* Sun = SkyPart<UDirectionalLightComponent>(Sky);
-    Sun->SetWorldRotation(FRotator(-19,145,0));
+    Sun->SetWorldRotation(FRotator(-7,155,0));
     Sun->SetAtmosphereSunLight(true);
-    Sun->SetIntensity(18.f);
-    Sun->SetLightColor(FLinearColor(1.f,.76f,.53f));
+    Sun->SetIntensity(4.8f);
+    Sun->SetLightColor(FLinearColor(.58f,1.f,.86f));
     auto* Rim = SkyPart<UDirectionalLightComponent>(Sky);
     Rim->SetWorldRotation(FRotator(-30,-35,0));
     Rim->SetCastShadows(false);
     Rim->SetLightColor(FLinearColor(.52f,.72f,1.f));
-    Rim->SetIntensity(4.f);
+    Rim->SetIntensity(2.8f);
     auto* Mist = SkyPart<UExponentialHeightFogComponent>(Sky);
-    Mist->SetFogDensity(.027f);
+    Mist->SetFogDensity(.045f);
+    Mist->SetFogInscatteringColor(FLinearColor(.038f,.095f,.11f));
     Mist->SetStartDistance(4000.f);
     auto* Fill = SkyPart<USkyLightComponent>(Sky);
     Fill->SetIntensity(1.6f);
@@ -113,7 +123,9 @@ void AHarborPilot::BeginPlay()
         return Block;
     };
     // Group the non-colliding details by paint to keep the draw count low.
-    auto Batch = [&](FLinearColor Color)
+    auto* Glass = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Glass.Glass"));
+    auto* Lamp = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Lamp.Lamp"));
+    auto Batch = [&](FLinearColor Color, UMaterialInterface* Finish=nullptr)
     {
         auto* Parts = NewObject<UInstancedStaticMeshComponent>(Sky);
         Parts->SetMobility(EComponentMobility::Movable);
@@ -121,6 +133,7 @@ void AHarborPilot::BeginPlay()
         Parts->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Parts->SetCastShadow(false);
         Parts->RegisterComponent();
+        if (Finish) Parts->SetMaterial(0,Finish);
         if (auto* Paint = Parts->CreateDynamicMaterialInstance(0))
             Paint->SetVectorParameterValue(TEXT("Color"),Color);
         return Parts;
@@ -129,7 +142,11 @@ void AHarborPilot::BeginPlay()
     auto* Steel = Batch({.38f,.46f,.52f});
     auto* Ice = Batch({.08f,.82f,1.f});
     auto* Light = Batch({1.f,.86f,.61f});
-    auto* Dark = Batch({.021f,.044f,.073f});
+    auto* Dark = Batch({.024f,.061f,.088f},Glass);
+    auto* Frame = Batch({.044f,.055f,.061f});
+    auto* Stone = Batch({.33f,.27f,.22f});
+    auto* Warm = Batch({1.6f,.84f,.38f},Lamp);
+    auto* Cool = Batch({.36f,.65f,.8f},Lamp);
     auto Detail = [](UInstancedStaticMeshComponent* Parts,FVector P,FVector Size,double Yaw=0.)
     {
         Parts->AddInstance(FTransform(FRotator(0,Yaw,0),P,Size/100.),true);
@@ -157,32 +174,53 @@ void AHarborPilot::BeginPlay()
         {
             Detail(Light,{I*2000.,K*2100.,-2018},{880,13,3});
             if (K==0) continue;
-            const double H = Rng.RandRange(1600,9000);
+            // Vary the street wall, glazing pattern and roof line independently.
+            const int32 Style=Rng.RandRange(0,3);
+            const double H = 365.*Rng.RandRange(6,26);
             const FVector Base(I*2000.,K*2100.,-2020);
-            const double Width = Rng.RandRange(950,1470);
+            const double Width = Rng.RandRange(1090,1580);
+            const double Depth = Rng.RandRange(1170,1640);
             const FVector Top = Base+FVector(0,0,H);
-            Box(Base+FVector(0,0,H/2),{Width,1430,H},Slate*Rng.FRandRange(.45f,2.f));
-            auto* Accent = Rng.RandRange(0,3)==0 ? Brass : Ice;
-            Detail(Accent,Top-FVector(0,0,78),{Width+15,1444,38});
-            Box(Top+FVector(0,0,160),{800,850,320},Slate);
-            if (I%3==0)
+            const FLinearColor Cladding[]={{.14f,.17f,.19f},{.36f,.29f,.22f},{.11f,.16f,.2f},{.26f,.28f,.3f}};
+            Box(Base+FVector(0,0,H/2),{Width,Depth,H},Cladding[Style]);
+            Detail(Steel,Top,{Width+38,Depth+38,36});
+            Detail(Dark,Base+FVector(0,0,210),{Width+30,Depth+30,345});
+            Detail(Steel,Base+FVector(0,0,411),{Width+105,Depth+105,39});
+            const double Step = Style==2 ? 950 : 320;
+            Box(Top+FVector(0,0,Step*.5),{Width*.69,Depth*.67,Step},Cladding[Style]);
+            if (Style==2)
             {
-                Detail(Steel,Top+FVector(0,0,620),{28,28,680});
-                Detail(Brass,Top+FVector(0,0,970),{36,36,40});
+                Box(Top+FVector(0,0,Step+255),{Width*.38,Depth*.4,510},Slate);
+                Detail(Steel,Top+FVector(0,0,Step+960),{28,28,900});
+                Detail(Brass,Top+FVector(0,0,Step+1410),{35,35,50});
             }
-            for (int32 Floor=320; Floor<H-240; Floor+=355)
+            else for (int32 Unit=-1; Unit<=1; ++Unit)
             {
-                Detail(Dark,Base+FVector(0,0,Floor),{Width+6,1436,138});
-                for (int32 N=-2; N<=2; ++N)
+                Detail(Steel,Top+FVector(Unit*200.,0,Step+55),{146,214,110});
+                Detail(Dark,Top+FVector(Unit*200.,0,Step+112),{115,125,7});
+            }
+            for (double Floor=650; Floor<H-100; Floor+=365)
+            {
+                const double Pane = Style==1 ? 174 : 267;
+                Detail(Dark,Base+FVector(0,0,Floor),{Width+8,Depth+8,Pane});
+                const float Lit=Rng.FRandRange(.06f,.54f);
+                for (int32 N=-3; N<=3; ++N)
                 {
-                    if (Rng.FRand()<.36f)
-                        Detail(Rng.FRand()<.6f ? Light : Accent,Base+FVector(0,250.*N,Floor),{Width+10,150,90});
-                    if (Rng.FRand()<.35f)
-                        Detail(Light,Base+FVector(N*Width*.18,0,Floor),{Width*.13,1440,90});
+                    const double X=N*Width/7., Y=N*Depth/7.;
+                    if (Rng.FRand()<Lit)
+                        Detail(Rng.FRand()<.7f ? Warm : Cool,Base+FVector(0,Y,Floor),{Width+12,Depth/7.-26,Pane-18});
+                    if (Rng.FRand()<Lit)
+                        Detail(Rng.FRand()<.7f ? Warm : Cool,Base+FVector(X,0,Floor),{Width/7.-26,Depth+12,Pane-18});
                 }
             }
+            for (int32 N=-3; N<=3; ++N)
+            {
+                const double Rib=Style==1 ? 53 : 13;
+                Detail(Style==1?Stone:Frame,Base+FVector(N*Width/7.+Width/14.,0,H*.5),{Rib,Depth+22,H});
+                Detail(Style==1?Stone:Frame,Base+FVector(0,N*Depth/7.+Depth/14.,H*.5),{Width+22,Rib,H});
+            }
             for (int32 S : {-1,1})
-                Detail(Steel,Base+FVector(S*(Width/2-23),0,H/2),{40,1450,H});
+                Detail(Frame,Base+FVector(S*(Width/2-15),0,H/2),{32,Depth+24,H});
         }
     }
     // Bridge across the channel, well below the flight path.
@@ -234,6 +272,15 @@ void AHarborPilot::Tick(float Dt)
     if (!PC) return;
     auto* Move = GetCharacterMovement();
     auto Down = [PC](FKey Key){ return PC->IsInputKeyDown(Key); };
+    if (auto* Boom=FindComponentByClass<USpringArmComponent>())
+    {
+        const bool Inspect=Down(EKeys::C);
+        Boom->bUsePawnControlRotation=!Inspect;
+        Boom->TargetArmLength=Inspect ? 201.f : 320.f;
+        Boom->SocketOffset=Inspect ? FVector(0,0,12) : FVector(0,52,59);
+        if (Inspect) Boom->SetRelativeRotation(FRotator(0,180,0));
+        else if (!Boom->GetRelativeRotation().IsNearlyZero()) Boom->SetRelativeRotation(FRotator::ZeroRotator);
+    }
     const bool Toggle = bToggleRequested;
     const bool JumpNow = bJumpRequested;
     const bool ResetNow = bRetryRequested;

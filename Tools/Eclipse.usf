@@ -1,0 +1,28 @@
+// Project a moving cloud deck onto the sky. Use only arithmetic for Metal.
+float3 ray = -normalize(EyeRay);
+float2 p = ray.xy / max(.085, ray.z+.13);
+float2 uv = p*.68 + float2(Seconds*.022,0);
+float cloud=0, gain=.53;
+[unroll] for(int layer=0; layer<6; ++layer)
+{
+    float2 cell=floor(uv);
+    float2 f=frac(uv);
+    f=f*f*(3.-2.*f);
+    float4 h = dot(cell,float2(1.,157.))+float4(0.,1.,157.,158.);
+    h=frac(h*.1031);
+    h*=h+33.33;
+    h=frac(h*(h+h));
+    cloud += gain*lerp(lerp(h.x,h.y,f.x),lerp(h.z,h.w,f.x),f.y);
+    uv=float2(uv.x*1.72-uv.y*1.13,uv.y*1.72+uv.x*1.13)+17.;
+    gain*=.53;
+}
+float d=length(ray-normalize(float3(1.,.115,.41)));
+float gap=smoothstep(.23,.79,cloud);
+float3 sky=lerp(float3(.009,.016,.035),float3(.08,.22,.24),gap);
+sky+=float3(.06,.68,.38)*exp(-4.*d)*(.15+gap);
+sky+=float3(.22,1.,.59)*exp(-62.*abs(d-.113))*1.7;
+sky=lerp(float3(.003,.008,.014),sky,smoothstep(.102,.113,d));
+float arc=ray.y+.19+.015*sin(ray.z*70.)+.008*sin(ray.z*157.)+.003*sin(ray.z*388.);
+float pulse=pow(saturate(cos(Seconds*.87)),45.);
+sky+=float3(.27,1.,.67)*pulse*(exp(-320.*abs(arc))*step(.1,ray.z)*step(ray.z,.52)*step(.0,ray.x)+gap*.19);
+return lerp(float3(.078,.135,.16),sky,smoothstep(-.03,.19,ray.z));
