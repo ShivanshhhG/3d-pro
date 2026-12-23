@@ -138,3 +138,24 @@ return Pigment * lerp(float3(.68,.78,1.1),float3(1.16,1.,.82),saturate(l+.32))*b
         assert edit.connect_material_expressions(node(kind,-740,y),'',shade,name)
     output(shade,'BASE_COLOR')
     save()
+
+mat = material('Tide')
+if mat:
+    wave = node(u.MaterialExpressionCustom, -400, 0)
+    wave.set_editor_property('code', Path(__file__).with_name('Tide.usf').read_text())
+    wave.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT3)
+    pins = []
+    for key in ('WaterPos', 'Seconds', 'EyeRay'):
+        pin = u.CustomInput()
+        pin.set_editor_property('input_name', key)
+        pins.append(pin)
+    wave.set_editor_property('inputs', pins)
+    for key, kind, y in [('WaterPos', u.MaterialExpressionWorldPosition, 0),
+                         ('Seconds', u.MaterialExpressionTime, 220),
+                         ('EyeRay', u.MaterialExpressionCameraVectorWS, 440)]:
+        assert edit.connect_material_expressions(node(kind, -740, y), '', wave, key)
+    output(wave, 'BASE_COLOR')
+    shine = node(u.MaterialExpressionConstant, -310, 260)
+    shine.set_editor_property('r', .19)
+    output(shine, 'ROUGHNESS')
+    save()

@@ -1,3 +1,4 @@
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Harbor.h"
 #include "StreetMesh.h"
 #include "ProceduralMeshComponent.h"
@@ -9,7 +10,7 @@
 
 namespace
 {
-enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, ArmStart=SleeveStart+4, JeansPart=ArmStart+4, ShinPart, ShoePart, RainPart, PetalPart, AmberPart, BannerPart, HemPart, CountParts };
+enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, ArmStart=SleeveStart+4, JeansPart=ArmStart+4, ShinPart, ShoePart, BikeStart, RainPart=BikeStart+3, PetalPart, AmberPart, BannerPart, HemPart, CoreFX, FireFX, CountParts };
 constexpr double Streets[]={-3000.,3000.,15000.};
 constexpr double Road=-2020.;
 constexpr int32 Spokes=16;
@@ -58,12 +59,14 @@ void AHarborPilot::BuildDistrict(AActor* Host)
             Colors[I],I==Pearl||I==Tail||I==Pulse?Lamp:Alloy));
     auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CrowdPaint.CrowdPaint"));
     TArray<UStaticMesh*> Models;
-    for (const TCHAR* Prefix : {TEXT("Car"),TEXT("Walker"),TEXT("Sleeve"),TEXT("Arm")})
+    for (const TCHAR* Prefix : {TEXT("Motor"),TEXT("Walker"),TEXT("Sleeve"),TEXT("Arm")})
         for (int32 J=0;J<4;++J)
             Models.Add(ReadStreetMesh(FString::Printf(TEXT("%s%d"),Prefix,J),Paint));
     Models.Add(ReadStreetMesh(TEXT("Jeans"),Paint));
     Models.Add(ReadStreetMesh(TEXT("Shin"),Paint));
     Models.Add(ReadStreetMesh(TEXT("Shoes"),Paint));
+    for (int32 K=0;K<3;++K)
+        Models.Add(ReadStreetMesh(FString::Printf(TEXT("Cycle%d"),K),Paint));
     bDetailedTraffic=!Models.Contains(nullptr);
     UE_LOG(LogTemp,Display,TEXT("District custom meshes active: %d"),int32(bDetailedTraffic));
     for (auto* Model:Models)
@@ -77,6 +80,8 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     StreetParts.Emplace(Pool(Ball,{3.1f,1.17f,.34f},Lamp));
     StreetParts.Emplace(Pool(Cube,{.015f,.26f,.32f},nullptr));
     StreetParts.Emplace(Pool(Cube,{.96f,.58f,.13f},Alloy));
+    StreetParts.Emplace(Pool(Ball,{16.f,7.f,2.f},Lamp));
+    StreetParts.Emplace(Pool(Ball,{9.f,.48f,.03f},Lamp));
     auto* Web=Pool(Cube,{.46f,.66f,.72f},Lamp);
     auto* Curb=Pool(Cube,{.29f,.32f,.34f},nullptr);
     auto* Stripe=Pool(Cube,{.89f,.81f,.59f},nullptr);
@@ -363,6 +368,13 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 Frames[Type].Emplace(FRotator(0,0,Tilt),P+FVector(Across,Sign*Along,Up),Size*.01);
             };
             const int32 Paint=Ivory+J%4;
+            if (Bike && bDetailedTraffic)
+            {
+                Frames[BikeStart+J/4].Emplace(FRotator(0,Sign>0?0:180,0),P,FVector(1.));
+                Place(Pearl,0,63,89,{16,4,16});
+                Place(Tail,0,-74,74,{15,4,5});
+                continue;
+            }
             if (Bike)
             {
                 for(double F : {-1.,1.})
@@ -384,11 +396,14 @@ void AHarborPilot::AnimateDistrict(float Dt)
             {
                 if (bDetailedTraffic)
                 {
-                    Frames[CarStart+(J+int32(X/1000.)+8)%4].Emplace(FRotator(0,Sign>0?0:180,0),P,FVector(1.));
+                    const int32 BodyType=(J+J/4+int32(X/1000.)+8)%4;
+                    const double Nose[]={231,219,226,252};
+                    const double Belt[]={102,86,68,99};
+                    Frames[CarStart+BodyType].Emplace(FRotator(0,Sign>0?0:180,0),P,FVector(1.));
                     for (double S : {-1.,1.})
                     {
-                        Place(Pearl,S*65,209,65,{28,5,7});
-                        Place(Tail,S*65,-214,76,{33,4,7});
+                        Place(Pearl,S*65,Nose[BodyType]+3,Belt[BodyType]-(BodyType==2?40:24),{28,5,7});
+                        Place(Tail,S*60,-Nose[BodyType]-3,Belt[BodyType]-22,{33,4,7});
                     }
                     continue;
                 }
@@ -542,6 +557,47 @@ void AHarborPilot::AnimateDistrict(float Dt)
             Frames[RainPart].Add(Segment(Drop,Drop+FVector(-3,-1.35,29),.65));
         }
     }
+    // Thin hot core and flickering filaments around the firing axis.
+    if (bHeating && Palms[1])
+    {
+        const FVector Origin=Palms[1]->GetComponentLocation();
+        Frames[CoreFX].Add(Segment(Origin,BeamEnd,4.5));
+        for(double Side : {-1.,1.})
+        {
+            const FVector Offset=GetActorRightVector()*Side*(3.5+.7*FMath::Sin(T*71));
+            Frames[FireFX].Add(Segment(Origin+Offset,BeamEnd+Offset,2.6));
+        }
+        if (bContact)
+        {
+            Frames[CoreFX].Emplace(FQuat::Identity,BeamEnd,FVector(.23+HeatTime));
+            for(int32 K=0;K<22;++K)
+            {
+                const double Age=FMath::Fmod(T+K*.113,.28);
+                const FVector Speed=SurfaceNormal*315.+FVector(175*FMath::Cos(K*4.),170*FMath::Sin(K*3.),245*FMath::Sin(K*7.));
+                const FVector Tip=BeamEnd+Speed*Age-FVector(0,0,490*Age*Age);
+                Frames[FireFX].Add(Segment(Tip,Tip+Speed*.032,2.3));
+            }
+        }
+    }
+    if (BurstAge<1.)
+    {
+        const double A=BurstAge;
+        if (A<.26) Frames[FireFX].Emplace(FQuat::Identity,BurstAt,FVector(3.*(1.-A/.26)));
+        for(int32 K=0;K<48;++K)
+        {
+            const FVector VelocityFX(320*FMath::Cos(K*2.4),310*FMath::Sin(K*2.4),170.+35*(K%13));
+            const FVector Piece=BurstAt+VelocityFX*A-FVector(0,0,490*A*A);
+            Frames[K%3?Asphalt:FireFX].Emplace(FRotator(A*480,K*71+A*310,0),Piece,FVector(.32,.16,.24)*(1.-A));
+        }
+    }
+    if (GetCharacterMovement()->IsFlying())
+    for(auto* Boot : Boots)
+    {
+        const FVector Tip=Boot->GetComponentLocation()-Boot->GetUpVector()*8.;
+        const FVector Trail=-Boot->GetUpVector()*(49+73*Lean+6*FMath::Cos(T*62));
+        Frames[Pulse].Add(Segment(Tip,Tip+Trail,9));
+        Frames[Pearl].Add(Segment(Tip,Tip+Trail*.61,10));
+    }
     for(int32 I=0; I<CountParts; ++I)
     {
         auto* Pool=StreetParts[I].Get();
@@ -551,7 +607,11 @@ void AHarborPilot::AnimateDistrict(float Dt)
             if (Pool->GetInstanceCount()>0) Pool->ClearInstances();
             continue;
         }
-        if (Pool->GetInstanceCount()==0) Pool->AddInstances(Frames[I],false,true);
+        if (Pool->GetInstanceCount()!=Frames[I].Num())
+        {
+            Pool->ClearInstances();
+            Pool->AddInstances(Frames[I],false,true);
+        }
         else Pool->BatchUpdateInstancesTransforms(0,Frames[I],true,true,true);
     }
 }

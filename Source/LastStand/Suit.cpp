@@ -232,27 +232,29 @@ void AHarborPilot::PoseSuit(float Dt)
     Gait+=Dt*(6.f+Pace*6.f);
     Stride=FMath::FInterpTo(Stride,GetCharacterMovement()->IsMovingOnGround()?Pace:0.f,Dt,12.f);
     Lean=FMath::FInterpTo(Lean,Flying?FMath::Clamp(float(Local.X/1450.),0.f,1.f):0.f,Dt,5.f);
-    const float Breath=FMath::Sin(GetWorld()->GetTimeSeconds()*2.25f);
+    const float Time=GetWorld()->GetTimeSeconds();
+    const float Breath=FMath::Sin(Time*2.25f);
     const float Sway=Stride*FMath::Sin(Gait);
-    Spine->SetRelativeLocation(FVector(0,1.8*Sway,1+.36*Breath+Stride*(3*FMath::Abs(FMath::Sin(Gait))-3)));
-    Spine->SetRelativeRotation(FRotator(-68*Lean-7*Stride-2,6*Sway,Flying?Local.Y*.009:2*Sway));
-    HeadJoint->SetRelativeRotation(FRotator(54*Lean+2+Breath,-6*Sway,0));
+    const float Hover=Flying?1.f-Lean:0.f;
+    BankAngle=FMath::FInterpTo(BankAngle,Flying?FMath::Clamp(float(Local.Y*.018),-32.f,32.f):0.f,Dt,5.f);
+    AimBlend=FMath::FInterpTo(AimBlend,bHeating?1.f:0.f,Dt,15.f);
+    const float Dive=Lean*(73.f-.42f*float(FRotator::NormalizeAxis(GetControlRotation().Pitch)));
+    Spine->SetRelativeLocation(FVector(0,2*Sway,1+.48*Breath+Hover*3*Breath-Stride*3*FMath::Square(FMath::Cos(Gait))));
+    Spine->SetRelativeRotation(FRotator(-Dive-8*Stride-2,9*Sway,BankAngle+3*Sway));
+    HeadJoint->SetRelativeRotation(FRotator(57*Lean+2+Breath,-8*Sway,-BankAngle*.6));
     for(int32 I=0;I<2;++I)
     {
         const float S=2*I-1;
-        const float Swing=S*Stride*FMath::Sin(Gait);
-        const bool Firing=I==1 && Cooldown>.06f;
-        Arms[I]->SetRelativeRotation(FRotator(Firing?80+68*Lean:-32*Swing-11+Breath,0,-S*(Flying?24:10)));
-        Elbows[I]->SetRelativeRotation(FRotator(Firing?10:18+Stride*30,0,S*6));
-        Hips[I]->SetRelativeRotation(FRotator(37*Swing+9*Stride+S*Lean*5+3,S*5,-S*3));
-        Knees[I]->SetRelativeRotation(FRotator(-FMath::Max(0.f,43*Swing)-6*Lean-4,0,0));
-        Boots[I]->SetRelativeRotation(FRotator(-24*Lean,0,0));
-        if (Flying)
-        {
-            const FVector Jet=Boots[I]->GetComponentLocation();
-            const FVector End=Jet-Boots[I]->GetUpVector()*(38+58*Lean);
-            DrawDebugLine(GetWorld(),Jet,End,FColor::Cyan,false,0,0,7);
-            DrawDebugLine(GetWorld(),Jet,(Jet+End)*.5,FColor::White,false,0,0,4);
-        }
+        const float Swing=S*Sway;
+        const float FloatPose=Hover*(S*9+4*FMath::Sin(Time*2+S));
+        const float Raise=I==1?AimBlend:0.f;
+        const float ReachAngle=78.f+Dive+float(FRotator::NormalizeAxis(GetControlRotation().Pitch));
+        Arms[I]->SetRelativeRotation(FRotator(FMath::Lerp(-34*Swing-11+Breath+FloatPose-10*Lean,ReachAngle,Raise),
+            0,-S*(10+16*Hover+6*Lean)*(1-Raise)));
+        Elbows[I]->SetRelativeRotation(FRotator(13+Stride*(1-Raise)*(28+11*S*FMath::Cos(Gait)),0,S*6));
+        Hips[I]->SetRelativeRotation(FRotator(39*Swing+11*Stride+S*Lean*5+3+FloatPose+8*Hover,S*5,-S*3));
+        const float Flex=Stride*FMath::Max(0.f,-S*FMath::Cos(Gait));
+        Knees[I]->SetRelativeRotation(FRotator(-55*Flex-6*Lean-4-Hover*(20+S*11),0,0));
+        Boots[I]->SetRelativeRotation(FRotator(-12*Lean-18*Flex-9*Swing,0,0));
     }
 }

@@ -34,7 +34,10 @@ public:
     FVector Objective() const;
 private:
     TWeakObjectPtr<AActor> Drone;
-    float Cooldown = 0;
+    float BankAngle=0, AimBlend=0, HeatTime=0, BurstAge=2;
+    bool bHeating=false, bContact=false;
+    FVector BeamEnd=FVector::ZeroVector, BurstAt=FVector::ZeroVector, SurfaceNormal=FVector::UpVector;
+    TWeakObjectPtr<AActor> HeatingTarget;
     void ResetPilot();
     void MakeSuit();
     void PoseSuit(float Delta);

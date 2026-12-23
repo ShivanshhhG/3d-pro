@@ -1,0 +1,14 @@
+// Wind waves crossing a slower swell, with broken moonlight and a tidal fringe.
+float2 p = WaterPos.xy * .01;
+float t = Seconds;
+float swell = sin(p.x*1.4+p.y*.6-t*1.14);
+float chop = sin(p.y*4.7+p.x*1.5+swell*1.8+t*2.3);
+float ripple = sin(p.y*11.5-p.x*2.+chop+t*3.);
+float h = .48*swell+.35*chop+.17*ripple;
+float grazing = pow(saturate(1.-abs(EyeRay.z)),3.);
+float3 color = lerp(float3(.008,.042,.11),float3(.016,.31,.37),.49+.44*h);
+float glint = smoothstep(.65,.96,h)*(.2+grazing);
+float surf = abs(p.x+306.+.95*sin(t+p.y*.28)+h);
+float beach = (1.-smoothstep(.2,1.8,surf))*step(abs(p.y),140.);
+float channel = saturate(1.-abs(abs(p.x-70.)-20.)*.75)*step(abs(p.y),140.);
+return color+float3(.14,.25,.35)*grazing+float3(.58,.86,.91)*(glint+(beach+channel)*(.42+.38*chop));

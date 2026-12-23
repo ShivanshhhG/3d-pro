@@ -101,7 +101,7 @@ void AHarborPilot::BeginPlay()
     SkyBounce=Rim;
     Haze=SkyPart<UExponentialHeightFogComponent>(Sky);
     StreetSky=SkyPart<USkyLightComponent>(Sky);
-    SetStreetLight(false);
+    SetStreetLight(true);
 
     auto* Mesh = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
     auto* CityTint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CityTint.CityTint"));
@@ -149,7 +149,9 @@ void AHarborPilot::BeginPlay()
     };
     const FLinearColor Slate(.065f,.13f,.2f);
     const FLinearColor Mint(.04f,.95f,.72f);
-    Box({6000,0,-2120},{120000,120000,40},{.018f,.155f,.24f});
+    auto* Sea=Box({6000,0,-2120},{120000,120000,40},{.018f,.155f,.24f});
+    if (auto* Tide=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Tide.Tide")))
+        Sea->GetStaticMeshComponent()->SetMaterial(0,Tide);
     Box({0,0,-1050},{2600,2400,2100},Slate);
     Box(Pad-FVector(0,0,1350),{2600,2600,2700},Slate);
     Box(Pad,{1450,1450,8},Mint);
@@ -236,9 +238,83 @@ void AHarborPilot::BeginPlay()
             Detail(Light,{7000.+K*100,460.*S,-1340+Height},{105,18,24});
         }
     }
-    for (int32 K=0; K<750; ++K)
-        Detail(K%6 ? Ice : Light,{Rng.FRandRange(5050,8940),Rng.FRandRange(-23000,23000),-2097},
-            {Rng.FRandRange(16,180),5,2});
+    // West shore. Keep the beach walkable down to the tide line.
+    Box({-17700,0,-2090},{17400,28000,140},Slate);
+    Box({-27900,0,-2110},{3000,28000,160},{.81f,.53f,.29f});
+    Sea->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
+    Box({-30000,0,-2130},{1200,28000,140},{.63f,.37f,.19f});
+    auto* Clay=Batch({.36f,.07f,.044f});
+    auto* Indigo=Batch({.04f,.08f,.16f});
+    auto* Turf=Batch({.036f,.19f,.11f});
+    for(int32 Lane=0;Lane<3;++Lane)
+    {
+        const double RoadX=-14400.-Lane*5600.;
+        if (Pavement)
+        {
+            auto* Drive=Box({RoadX,0,-2027},{1360,28000,16},Slate);
+            Drive->GetStaticMeshComponent()->SetMaterial(0,Pavement);
+        }
+        for(int32 K=-27;K<=27;++K)
+            Detail(Stone,{RoadX,K*500.,-2018},{10,220,1});
+        for(double Side : {-1.,1.})
+            Detail(Stone,{RoadX+Side*680,0,-2016},{21,28000,8});
+    }
+    for(int32 Row=0;Row<3;++Row)
+    for(int32 Lot=-4;Lot<=4;++Lot)
+    {
+        const bool Villa=Row==2;
+        const double W=Villa?2280.:1450.;
+        const double H=Villa?790.:410.;
+        const FVector Base(-11600.-Row*5600.,Lot*3040.,-2020);
+        auto PlaceHome=[&](UInstancedStaticMeshComponent* Group,double X,double Y,double Z,FVector Size)
+        { Detail(Group,Base+FVector(X,Y,Z),Size); };
+        PlaceHome(Turf,0,0,2,{4000,2840,4});
+        PlaceHome(Stone,-1340,0,5,{1360,232,6});
+        Box(Base+FVector(0,0,H*.5),{1400,W,H},Lot%2?FLinearColor(.78f,.47f,.26f):FLinearColor(.44f,.64f,.7f));
+        auto* Roof=Lot%2?Clay:Indigo;
+        for(double S : {-1.,1.})
+        {
+            Roof->AddInstance(FTransform(FRotator(-S*25,0,0),Base+FVector(S*390,0,H+180),FVector(8.75,(W+160)*.01,.44)),true);
+            for(int32 Floor=0;Floor<(Villa?2:1);++Floor)
+            for(int32 Bay=1;Bay<=(Villa?3:2);++Bay)
+            {
+                const double Y=S*Bay*310;
+                const double Z=190.+Floor*385;
+                PlaceHome(Frame,-711,Y,Z,{22,200,210});
+                PlaceHome((Bay+Lot)%3?Warm:Dark,-725,Y,Z,{9,176,180});
+                PlaceHome(Frame,-733,Y,Z,{9,9,181});
+                PlaceHome(Frame,-733,Y,Z,{9,176,8});
+            }
+            PlaceHome(Stone,-930,S*245,157,{40,40,314});
+            PlaceHome(Turf,-1480,S*780,58,{165,650,116});
+        }
+        PlaceHome(Indigo,-715,0,124,{32,185,248});
+        PlaceHome(Warm,-738,0,198,{16,118,50});
+        PlaceHome(Roof,-855,0,322,{418,609,28});
+        PlaceHome(Stone,390,381,H+325,{126,114,361});
+        if (Villa)
+        {
+            PlaceHome(Stone,-861,0,397,{410,W,35});
+            PlaceHome(Brass,-1050,0,525,{14,W,14});
+            for(int32 K=-9;K<=9;++K) PlaceHome(Frame,-1050,K*120.,457,{8,8,126});
+            Box(Base+FVector(0,970,510),{740,740,1020},Slate);
+            PlaceHome(Indigo,0,970,1040,{819,819,42});
+        }
+    }
+    for(int32 K=-9;K<=9;++K)
+    {
+        const double Y=K*1430.;
+        Detail(Stone,{-28100,Y,-1900},{10,10,260});
+        for(int32 Ring=0;Ring<5;++Ring)
+            Detail(K%2?Clay:Ice,{-28100,Y,-1760.-Ring*11},{65.+Ring*60,65.+Ring*60,13},K*31.);
+        for(double S : {-1.,1.})
+            Detail(Stone,{-28400,Y+S*115,-2006},{215,81,40});
+        if (K%2==0)
+        {
+            auto* Crate=Box({-29100,Y,-1955},{150,150,150},{.85f,.13f,.022f});
+            Crate->Tags.Add(TEXT("HeatTarget"));
+        }
+    }
     for (int32 K=0; K<32; ++K)
     {
         const double Angle=K*PI/16.;
@@ -287,7 +363,7 @@ FVector AHarborPilot::Objective() const
 void AHarborPilot::Tick(float Dt)
 {
     Super::Tick(Dt);
-    AnimateDistrict(Dt);
+
     auto* PC = Cast<APlayerController>(GetController());
     if (!PC) return;
     auto* Move = GetCharacterMovement();
@@ -303,6 +379,14 @@ void AHarborPilot::Tick(float Dt)
     }
     if (PC->WasInputKeyJustPressed(EKeys::B)) SetStreetLight(!bStorm);
     if (PC->WasInputKeyJustPressed(EKeys::V)) bShowRain=!bShowRain;
+    if (PC->WasInputKeyJustPressed(EKeys::H))
+    {
+        Move->StopMovementImmediately();
+        Move->SetMovementMode(MOVE_Flying);
+        SetActorLocation(FVector(-28800,-1730,-1290),false,nullptr,ETeleportType::TeleportPhysics);
+        PC->SetControlRotation(FRotator(-22,72,0));
+        return;
+    }
     if (PC->WasInputKeyJustPressed(EKeys::G))
     {
         Move->StopMovementImmediately();
@@ -315,7 +399,7 @@ void AHarborPilot::Tick(float Dt)
     const bool JumpNow = bJumpRequested;
     const bool ResetNow = bRetryRequested;
     bToggleRequested=bJumpRequested=bRetryRequested=false;
-    if (ResetNow || GetActorLocation().Z < -2070)
+    if (ResetNow || GetActorLocation().Z < -2100)
     {
         ResetPilot();
         return;
@@ -355,6 +439,7 @@ void AHarborPilot::Tick(float Dt)
             (Down(EKeys::Q)||Down(EKeys::Gamepad_FaceButton_Right)));
     }
     else if (JumpNow) Jump();
+    bHeating=Down(EKeys::E)||Down(EKeys::LeftMouseButton)||Down(EKeys::Gamepad_RightTrigger);
     PoseSuit(Dt);
 
     const FVector Here = GetActorLocation();
@@ -364,28 +449,43 @@ void AHarborPilot::Tick(float Dt)
             FVector::RightVector,FVector::UpVector,false);
         if (FVector::Dist(Here,Beacon)<680) Stage=1;
     }
-    Cooldown -= Dt;
-    if (Cooldown<=0 && (Down(EKeys::E)||Down(EKeys::LeftMouseButton)||Down(EKeys::Gamepad_RightTrigger)))
+    bContact=false;
+    BurstAge+=Dt;
+    if (bHeating)
     {
-        Cooldown=.24f;
         FVector Eye;
         FRotator View;
         PC->GetPlayerViewPoint(Eye,View);
-        FVector End = Eye+View.Vector()*30000;
+        BeamEnd=Eye+View.Vector()*30000.;
         FHitResult Hit;
         FCollisionQueryParams Params;
         Params.AddIgnoredActor(this);
-        if (GetWorld()->LineTraceSingleByChannel(Hit,Eye,End,ECC_Visibility,Params))
+        bContact=GetWorld()->LineTraceSingleByChannel(Hit,Eye,BeamEnd,ECC_Visibility,Params);
+        if (bContact)
         {
-            End = Hit.ImpactPoint;
-            if (Stage==1 && Drone.IsValid() && Hit.GetActor()==Drone.Get())
+            BeamEnd=Hit.ImpactPoint;
+            SurfaceNormal=Hit.ImpactNormal;
+            auto* Victim=Hit.GetActor();
+            const bool Mission=Stage==1 && Drone.IsValid() && Victim==Drone.Get();
+            if (Victim && (Mission || Victim->ActorHasTag(TEXT("HeatTarget"))))
             {
-                Drone->Destroy();
-                Stage=2;
+                if (HeatingTarget.Get()!=Victim) HeatTime=0;
+                HeatingTarget=Victim;
+                HeatTime+=Dt;
+                if (HeatTime>.34f)
+                {
+                    BurstAt=Victim->GetActorLocation();
+                    BurstAge=0;
+                    Victim->Destroy();
+                    if (Mission) Stage=2;
+                    HeatTime=0;
+                }
             }
+            else HeatTime=0;
         }
-        DrawDebugLine(GetWorld(),Palms[1]->GetComponentLocation(),End,FColor::Cyan,false,.12f,0,9);
     }
+    if (!bContact) HeatTime=0;
+    AnimateDistrict(Dt);
     if (Stage==2 && Move->IsMovingOnGround() && FVector::Dist2D(Here,Pad)<710 &&
         FMath::Abs(Here.Z-Pad.Z-92)<12) Stage=3;
 }
@@ -398,12 +498,13 @@ void AHarborHUD::DrawHUD()
     if (!Canvas || !Pilot) return;
     const float X = Canvas->SizeX*.5f, Y = Canvas->SizeY*.5f;
     const FLinearColor Aqua(.12f,1.f,.85f);
-    const TCHAR* Goals[] = {TEXT("Fly through the cyan ring"),TEXT("Shoot the orange cube"),
+    const TCHAR* Goals[] = {TEXT("Fly through the cyan ring"),TEXT("Hold fire on the orange cube"),
         TEXT("Switch off flight above the mint pad"),TEXT("Landing confirmed  /  Course complete")};
     DrawRect(FLinearColor(0,.015f,.04f,.84f),22,24,420,73);
     DrawText(TEXT("SPIDER ISLAND    /    01    HARBOUR RUN"),Aqua,36,36);
     DrawText(Goals[Pilot->Stage],FLinearColor::White,36,60,nullptr,1.2f);
     DrawText(TEXT("G   Street     B   Day / storm     V   Rain     C   Suit"),Aqua,36,104);
+    DrawText(TEXT("H   Coast     Hold LMB / E   Heat beam"),Aqua,36,124);
     DrawLine(X-7,Y,X+7,Y,Aqua,2);
     DrawLine(X,Y-7,X,Y+7,Aqua,2);
     if (Pilot->Stage<3)
