@@ -415,8 +415,8 @@ void AHarborPilot::AnimateDistrict(float Dt)
             {
                 const int32 Style=J%4;
                 const double Height=.94+.025*(J%5);
-                const double Stride=108.+(J%3)*3.;
-                const double Cycle=Walk/(Stride*Height)+J*.37;
+                const double PedestrianStrideCm=108.+(J%3)*3.;
+                const double Cycle=Walk/(PedestrianStrideCm*Height)+J*.37;
                 const double Phase=Cycle*2.*PI;
                 const double Swing=FMath::Cos(Phase);
                 const FQuat Turn=FRotator(0,Sign>0?0:180,0).Quaternion();
@@ -428,7 +428,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
                     // Cancel forward travel in stance. Ease into swing with matching endpoint velocity.
                     const double U=FMath::Fmod(Cycle+(S>0?0.:.5),1.);
                     const double V=FMath::Clamp((U-.54)/.46,0.,1.);
-                    const double Reach=Stride*(.27-U+V*V*(3.-2.*V));
+                    const double Reach=PedestrianStrideCm*(.27-U+V*V*(3.-2.*V));
                     const double Lift=10.*FMath::Square(FMath::Sin(PI*V));
                     const double Drop=75.-2.*FMath::Cos(2.*Phase)-6.-Lift;
                     // Solve the 40 cm thigh and 35 cm calf in the forward plane.
