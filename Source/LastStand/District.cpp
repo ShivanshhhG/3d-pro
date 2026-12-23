@@ -113,6 +113,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         WindowIndices.Append({First,First+1,First+2,First,First+2,First+3});
     };
     auto* Cream=Pool(Cube,{.96f,.77f,.51f},nullptr);
+    auto* BrassTrim=Pool(Cube,{.52f,.32f,.16f},Alloy);
     auto* Cedar=Pool(Cube,{.28f,.075f,.032f},nullptr);
     auto* Edge=Pool(Cube,{.07f,.115f,.17f},nullptr);
     auto* Lantern=Pool(Ball,{3.6f,1.53f,.43f},Lamp);
@@ -182,7 +183,6 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     UInstancedStaticMeshComponent* Neon[] = { Pool(Cube,{.03f,1.7f,1.5f},Lamp),Pool(Cube,{2.5f,.18f,.46f},Lamp),
         Pool(Cube,{2.2f,.93f,.12f},Lamp),Pool(Cube,{.36f,.41f,2.2f},Lamp) };
     auto* Shade=Pool(Cube,{.022f,.035f,.063f},Alloy);
-    auto* BrassTrim=Pool(Cube,{.52f,.32f,.16f},Alloy);
     auto* Display=Pool(Cube,{.14f,.22f,.25f},Lamp);
     const TCHAR* Names[]={TEXT("BAY BAKERY"),TEXT("PETAL HOUSE"),TEXT("NORTH BOOKS"),TEXT("LUNAR LAB"),
         TEXT("EMBER CAKES"),TEXT("FERN & IVY"),TEXT("ATLAS BOOKS"),TEXT("HALO ELIXIRS")};
