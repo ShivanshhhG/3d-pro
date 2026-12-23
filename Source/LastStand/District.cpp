@@ -1,3 +1,4 @@
+#include "MetroGrid.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Harbor.h"
 #include "StreetMesh.h"
@@ -357,32 +358,56 @@ void AHarborPilot::AnimateDistrict(float Dt)
     if (StreetParts.Num()!=CountParts || StreetStep<.016f) return;
     const double Elapsed=StreetStep;
     StreetStep=0;
-    Crowd.SetNum(UE_ARRAY_COUNT(Streets)*2*(22+18));
+    const FVector Focus=GetActorLocation();
+    constexpr int32 Legacy=UE_ARRAY_COUNT(Streets);
+    constexpr int32 Routes=Legacy+3+5;
+    Crowd.SetNum(Legacy*80+(Routes-Legacy)*40);
     int32 Slot=0;
     const double T=StreetClock;
     TArray<FTransform> Frames[CountParts];
-    for(double X : Streets)
+    for(int32 Route=0;Route<Routes;++Route)
     for(double Sign : {-1.,1.})
     {
-        for(int32 Lane=0;Lane<2;++Lane)
+        const bool LocalRoute=Route<Legacy;
+        const bool AcrossTown=Route>=Legacy+3;
+        const double CrossIndex=FMath::Sign(Focus.Y)*FMath::Max(0.,(FMath::Abs(Focus.Y)-6000.)/9000.);
+        const int32 GridId=AcrossTown?MetroGrid::Nearest(Route-Legacy-3,5,CrossIndex):
+            MetroGrid::Nearest(Route-Legacy,3,(Focus.X-MetroGrid::West)/MetroGrid::Block);
+        const double X=LocalRoute?Streets[Route]:AcrossTown?MetroGrid::Cross(GridId):MetroGrid::Avenue(GridId);
+        const double AnchorCm=AcrossTown?Focus.X:Focus.Y;
+        auto InBounds=[&](double AlongCm)
+        {
+            if (LocalRoute) return true;
+            if (AcrossTown) return FMath::Abs(GridId)<=26 && AlongCm<=MetroGrid::East &&
+                AlongCm>=(GridId==0?-26000.:MetroGrid::West);
+            return GridId>=0 && GridId<=MetroGrid::Columns && FMath::Abs(AlongCm)<=MetroGrid::Edge &&
+                (GridId>=3 || FMath::Abs(AlongCm)>=14000.);
+        };
+        auto OnRoute=[&](double Offset,double AlongCm,double Z)
+        {
+            if (!InBounds(AlongCm)) return FVector(0,0,-1000000.);
+            return AcrossTown?FVector(AlongCm,X-Offset,Z):FVector(X+Offset,AlongCm,Z);
+        };
+        for(int32 Lane=0;Lane<(LocalRoute?2:1);++Lane)
         for(int32 J=0; J<11; ++J)
         {
             const bool Bike=J%4==1;
             auto& Vehicle=Crowd[Slot++];
-            const int32 BodyType=(J+J/4+Lane+int32(X/1000.)+8)%4;
+            const int32 BodyType=(J+J/4+Lane+Route)%4;
             const double Roof[]={192,150,114,214};
             const double Nose[]={231,219,226,252};
             Vehicle.Bike=Bike;
             Vehicle.Half=Bike?FVector(38,105,82):FVector(100,Nose[BodyType],Roof[BodyType]*.5);
             if (!Vehicle.Parked)
             {
-                double Advance=Elapsed*(Lane?705.:1020.);
+                double Advance=Elapsed*(LocalRoute?(Lane?705.:1020.):910.);
                 // Keep a buffer in front of the bumper, including when a car is left in a lane.
-                if (Vehicle.Distance>0.)
+                if (Vehicle.Distance>0. && Vehicle.Ground.Z>-5000.)
                 {
                     auto YieldTo=[&](const FVector& Point,double Width,double Length)
                     {
-                        const FVector Gap=Point-Vehicle.Ground;
+                        const FVector WorldGap=Point-Vehicle.Ground;
+                        const FVector Gap=AcrossTown?FVector(-WorldGap.Y,WorldGap.X,WorldGap.Z):WorldGap;
                         if (FMath::Abs(Gap.Z)>180. || FMath::Abs(Gap.X)>Width+Vehicle.Half.X) return;
                         const double AheadCm=Sign*Gap.Y;
                         if (AheadCm>0.)
@@ -398,9 +423,12 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 }
                 Vehicle.Distance+=Advance;
                 const double Y=Sign*(FMath::Fmod(Vehicle.Distance+J*2390.+X+26000.+Lane*1220.,26300.)-13150.);
-                Vehicle.Ground=FVector(X+Sign*(180.+360.*Lane),Y,Road);
-                Vehicle.Yaw=Sign>0?0:180;
+                const double PhaseCm=AcrossTown?(-3000.+Sign*2250.):(Focus.Y>7500.?15000.:Focus.Y<-7500.?-15000.:0.);
+                const double AlongCm=LocalRoute?Y:MetroGrid::Wrap(PhaseCm+Sign*(Vehicle.Distance+J*4500.),AnchorCm,49500.);
+                Vehicle.Ground=OnRoute(Sign*(LocalRoute?180.+360.*Lane:235.),AlongCm,Road);
+                Vehicle.Yaw=(Sign>0?0.:180.)-(AcrossTown?90.:0.);
             }
+            if (Vehicle.Ground.Z < -5000. || FVector::DistSquared2D(Focus,Vehicle.Ground)>22500.*22500.) continue;
             const double Travel=Vehicle.Distance;
             const FVector P=Vehicle.Ground;
             const FRotator BodyRotation(0,Vehicle.Yaw,0);
@@ -485,7 +513,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 }
             }
         }
-        for(int32 J=0; J<18; ++J)
+        for(int32 J=0; J<(LocalRoute?18:9); ++J)
         {
             const double Seed=J*2.39996+X*.001+Sign;
             auto& Walker=Crowd[Slot++];
@@ -496,8 +524,10 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 Walker.Distance+=Elapsed*(T<Walker.PanicUntil?316.:116.+21.*FMath::Cos(.47*T+Seed));
             const double Walk=Walker.Distance;
             const double Along=Sign*(FMath::Fmod(Walk+J*1470.+X+26000.,26500.)-13250.);
-            const FVector P(X+Sign*(850.+24.*FMath::Sin(Seed+.002*Walk)),Along,Road+11.5);
+            const double PathCm=LocalRoute?Along:MetroGrid::Wrap(Sign*(Walk+J*3150.+X*.12),AnchorCm,28350.);
+            const FVector P=OnRoute(Sign*((LocalRoute?850.:989.)+24.*FMath::Sin(Seed+.002*Walk)),PathCm,Road+(LocalRoute?11.5:0.));
             Walker.Ground=P;
+            if (P.Z < -5000. || FVector::DistSquared2D(Focus,P)>13200.*13200.) continue;
             if (bDetailedTraffic)
             {
                 const int32 Style=J%4;
@@ -507,7 +537,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 const double Phase=Cycle*2.*PI;
                 const double Swing=FMath::Cos(Phase);
                 const double Fall=Walker.Life<=0?FMath::Clamp((T-Walker.FellAt)*2.6,0.,1.):0.;
-                const FQuat Turn=FRotator(0,Sign>0?0:180,0).Quaternion()*FQuat(FVector::ForwardVector,Fall*1.5707963);
+                const FQuat Turn=FRotator(0,(Sign>0?0.:180.)-(AcrossTown?90.:0.),0).Quaternion()*FQuat(FVector::ForwardVector,Fall*1.5707963);
                 const FVector Root=P+FVector(0,0,18*Fall);
                 const FQuat Chest=Turn*FRotator(0,5*Swing,1.6*FMath::Sin(Phase)).Quaternion();
                 const FVector Hip=Root+Turn.RotateVector(FVector(2.*FMath::Sin(Phase),0,75.-2.*FMath::Cos(2.*Phase))*Height);

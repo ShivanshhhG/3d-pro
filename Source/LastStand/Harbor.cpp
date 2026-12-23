@@ -1,4 +1,5 @@
 #include "Harbor.h"
+#include "MetroGrid.h"
 #include "Components/TextRenderComponent.h"
 #include "TimerManager.h"
 #include "GameFramework/DefaultPawn.h"
@@ -91,7 +92,7 @@ void AHarborPilot::BeginPlay()
         Dome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Dome->SetCastShadow(false);
         Dome->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")));
-        Dome->SetWorldScale3D(FVector(6500.));
+        Dome->SetWorldScale3D(FVector(14500.));
         Dome->SetMaterial(0,Storm);
         StormShell=Dome;
     }
@@ -151,7 +152,7 @@ void AHarborPilot::BeginPlay()
     };
     const FLinearColor Slate(.065f,.13f,.2f);
     const FLinearColor Mint(.04f,.95f,.72f);
-    auto* Sea=Box({6000,0,-2120},{120000,120000,40},{.018f,.155f,.24f});
+    auto* Sea=Box({150000,0,-2120},{640000,660000,40},{.018f,.155f,.24f});
     if (auto* Tide=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Tide.Tide")))
         Sea->GetStaticMeshComponent()->SetMaterial(0,Tide);
     // Keep the central street open underneath the flight course.
@@ -357,6 +358,83 @@ void AHarborPilot::BeginPlay()
         const double Angle=K*PI/16.;
         Detail(Ice,Beacon+FVector(0,680*FMath::Cos(Angle),680*FMath::Sin(Angle)),{45,50,50});
     }
+    // Three adjacent slabs preserve the original harbour channel and coastline.
+    auto* GridRoad=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/MetroRoad.MetroRoad"));
+    auto* Frontage=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/MetroWall.MetroWall"));
+    auto AddLand=[&](double Left,double Right,double South,double North)
+    {
+        auto* GroundTile=Box({(Left+Right)*.5,(South+North)*.5,-2060},{Right-Left,North-South,80},Slate);
+        if (GridRoad) GroundTile->GetStaticMeshComponent()->SetMaterial(0,GridRoad);
+    };
+    AddLand(25000,341000,-14000,14000);
+    AddLand(-30000,341000,14000,242000);
+    AddLand(-30000,341000,-242000,-14000);
+    auto* CityBlocks=Batch(FLinearColor::White,Frontage);
+    CityBlocks->SetCollisionProfileName(TEXT("BlockAll"));
+    CityBlocks->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    CityBlocks->SetCanEverAffectNavigation(false);
+    CityBlocks->SetCullDistances(105000,150000);
+    auto* Crowns=Batch({.09f,.16f,.21f});
+    Crowns->SetCullDistances(65000,105000);
+    auto* Lawns=Batch({.034f,.23f,.107f});
+    auto* Grove=Batch({.04f,.28f,.14f});
+    Grove->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+    Grove->SetCullDistances(30000,55000);
+    auto* Trunks=Batch({.24f,.11f,.045f});
+    Trunks->SetCullDistances(30000,55000);
+    auto* LampPosts=Batch({.13f,.18f,.205f});
+    auto* Globes=Batch({3.6f,1.55f,.48f},Lamp);
+    LampPosts->SetCullDistances(20000,32000);
+    Globes->SetCullDistances(20000,32000);
+    FRandomStream BlocksRng(8023);
+    for(int32 Column=0;Column<MetroGrid::Columns;++Column)
+    for(int32 Row=-26;Row<26;++Row)
+    {
+        const double South=MetroGrid::Cross(Row), North=MetroGrid::Cross(Row+1);
+        const double MidY=(South+North)*.5;
+        const double Left=MetroGrid::Avenue(Column);
+        if (Column<3 && (Row==-1 || Row==0)) continue;
+        for(double CornerX : {Left+801.,Left+17199.})
+        for(double CornerY : {South+836.,North-836.})
+        {
+            Detail(LampPosts,{CornerX,CornerY,-1780},{16,16,480});
+            Detail(Globes,{CornerX,CornerY,-1535},{64,52,24});
+        }
+        const bool Park=(Column>=8 && Column<=10 && Row>=3 && Row<=12) || BlocksRng.FRand()<.045f;
+        if (Park)
+        {
+            Detail(Lawns,{Left+9000,MidY,-2017},{15800,North-South-2200,6});
+            for(int32 Tree=0;Tree<38;++Tree)
+            {
+                const FVector Foot(Left+BlocksRng.FRandRange(1550,16450),MidY+BlocksRng.FRandRange(-2600,2600),-2020);
+                Detail(Trunks,Foot+FVector(0,0,207),{46,46,414});
+                Detail(Grove,Foot+FVector(0,0,520),{610,610,BlocksRng.FRandRange(460,820)});
+            }
+            continue;
+        }
+        const bool Core=(Column>=5 && Column<=12 && Row>=-6 && Row<=4);
+        const bool Docks=Column>=17;
+        const int32 Bays=Docks?2:4;
+        const double PitchCm=15600./Bays;
+        for(int32 Bay=0;Bay<Bays;++Bay)
+        for(double Side : {-1.,1.})
+        {
+            const double HalfBlock=(North-South)*.5-1250.;
+            const double WidthCm=PitchCm-BlocksRng.FRandRange(110,410);
+            const double DepthCm=HalfBlock-240.;
+            const double Floors=Core?BlocksRng.RandRange(18,55):BlocksRng.RandRange(3,Docks?6:16);
+            const double HeightCm=Floors*360.;
+            const FVector Lot(Left+1200+(Bay+.5)*PitchCm,MidY+Side*(HalfBlock*.5+120),-2020);
+            Detail(CityBlocks,Lot+FVector(0,0,HeightCm*.5),{WidthCm,DepthCm,HeightCm});
+            Detail(Crowns,Lot+FVector(0,0,HeightCm+42),{WidthCm+38,DepthCm+38,84});
+            Detail(Crowns,Lot+FVector(0,0,HeightCm+345),{WidthCm*.52,DepthCm*.46,615});
+            if (Floors>43)
+            {
+                Detail(Steel,Lot+FVector(0,0,HeightCm+1410),{52,52,1560});
+                Detail(Warm,Lot+FVector(0,0,HeightCm+2200),{80,80,80});
+            }
+        }
+    }
     BuildDistrict(Sky);
 
     Drone = Box(Target,{430,430,430},{1.f,.08f,.01f});
@@ -531,7 +609,12 @@ void AHarborHUD::DrawHUD()
     const bool Exploring=Pilot->Stage==0 && !Pilot->GetCharacterMovement()->IsFlying();
     DrawText(Exploring?TEXT("SPIDER ISLAND    /    FREE ROAM"):TEXT("SPIDER ISLAND    /    01    HARBOUR RUN"),Aqua,36,36);
     const double East=Pilot->GetActorLocation().X;
-    const TCHAR* DistrictName=East<-26400?TEXT("West Beach"):East<-20500?TEXT("Seafront Villas"):
+    const double Northing=Pilot->GetActorLocation().Y;
+    const TCHAR* DistrictName=(East>25000 || FMath::Abs(Northing)>14000)?
+        (East>285000?TEXT("East Docks"):East>123000 && East<177000 && Northing>33000 && Northing<123000?TEXT("Grand Park"):
+        Northing>123000?TEXT("North Heights"):Northing<-90000?TEXT("South Borough"):
+        East>69000 && East<213000 && Northing>-60000 && Northing<51000?TEXT("Midtown"):TEXT("West End")):
+        East<-26400?TEXT("West Beach"):East<-20500?TEXT("Seafront Villas"):
         East<-9000?TEXT("Garden Quarter"):East<5000?TEXT("Market District"):East<9000?TEXT("Harbour Bridge"):TEXT("East Bank");
     DrawText(Exploring?DistrictName:Goals[Pilot->Stage],FLinearColor::White,36,60,nullptr,1.2f);
     DrawText(TEXT("B   Day / storm     V   Rain     C   Suit"),Aqua,36,104);
@@ -547,6 +630,13 @@ void AHarborHUD::DrawHUD()
             DrawText(FString::Printf(TEXT("< %d m >"),Meters),FLinearColor::White,
                 FMath::Clamp(float(Screen.X)-30,10.f,X*2-95),FMath::Clamp(float(Screen.Y)-44,100.f,Y*2-70));
         else DrawText(TEXT("Turn around"),Aqua,X-45,Y+36);
+    }
+    if (East>25000 || FMath::Abs(Northing)>14000.)
+    {
+        const int32 AvenueNo=FMath::RoundToInt((East-MetroGrid::West)/MetroGrid::Block)+1;
+        const int32 CrossNo=FMath::Max(0,FMath::RoundToInt((FMath::Abs(Northing)-6000.)/9000.));
+        DrawText(FString::Printf(TEXT("AVE %02d    /    %s %02d ST    /    %s"),AvenueNo,
+            Northing<0?TEXT("S"):TEXT("N"),CrossNo,DistrictName),Aqua,36,175);
     }
     if (!Pilot->StreetPrompt.IsEmpty())
     {

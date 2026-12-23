@@ -12,7 +12,7 @@ def material(name):
     if assets.does_asset_exist(folder + '/' + name):
         return None
     result = tools.create_asset(name, folder, u.Material, u.MaterialFactoryNew())
-    if name in ('CityTint', 'CrowdPaint', 'BoulevardStone', 'MarketLeaves', 'CityGlow', 'CityMetal', 'CityGlass', 'CurtainGlass', 'Lacquer'):
+    if name in ('CityTint', 'CrowdPaint', 'BoulevardStone', 'MarketLeaves', 'CityGlow', 'CityMetal', 'CityGlass', 'MetroRoad', 'MetroWall', 'CurtainGlass', 'Lacquer'):
         result.set_editor_property('used_with_instanced_static_meshes', True)
     return result
 
@@ -161,7 +161,7 @@ if mat:
     save()
 
 # Instanced tower glass and vehicle clear coat. All inputs are mesh or world data.
-for name, metallic, roughness in [('CurtainGlass', .52, .23), ('Lacquer', .38, .21)]:
+for name, metallic, roughness in [('MetroRoad', .04, .61), ('MetroWall', .31, .29), ('CurtainGlass', .52, .23), ('Lacquer', .38, .21)]:
     mat = material(name)
     if not mat:
         continue

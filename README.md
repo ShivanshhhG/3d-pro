@@ -76,3 +76,9 @@ The heads in Walker0–3 are adapted from [MakeHuman hm08 base.obj](https://gith
 The district starts under an eclipse. Press **B** to switch between afternoon and the emerald eclipse, and **V** to switch rain on or off independently. **R** returns to the current flight checkpoint.
 
 The launcher imports the original generated shop art in Tools/Arcade.png and builds WindowArt and Canopy once. The four panels share a texture, and street trees share two mesh assets generated with Tools/StreetTrees.py. Store windows are decorative. Look above the roadway for moving lanterns and along the pavement for falling petals.
+
+### Metropolitan grid
+
+The market and bridge remain in the original harbour. At the starting crossing, turn around and travel east over the bridge to reach the larger grid. Head north from Midtown for Grand Park, or continue east to the docks. All areas share the same continuous level. The outermost avenues are 3.6 km apart and the outermost cross streets are 4.8 km apart. Blocks are generally 180 by 90 metres.
+
+The skyline uses repeated building meshes with distance culling and procedural window materials. Moving traffic and pedestrians use a pool near the player, so distant traffic is not a persistent citywide simulation. Vehicles that have been taken or parked keep their position for the session. The city is fictional and uses no real-world street database.

@@ -130,7 +130,6 @@ bool AHarborPilot::RideInput(APlayerController* PC,float Dt)
     const double Steer=Held(EKeys::D)-Held(EKeys::A);
     if (Chauffeur && (Throttle || Steer || Held(EKeys::SpaceBar))) Chauffeur=false;
     const double Step=FMath::Min(double(Dt),.08);
-    if (Chauffeur && Vehicle.Ground.Y*FMath::Cos(FMath::DegreesToRadians(Vehicle.Yaw))>12800.) { Chauffeur=false; DriveSpeed=0; }
     DriveSpeed=StreetContact::Speed(DriveSpeed,Chauffeur?.36:Throttle,Held(EKeys::SpaceBar)!=0,Step);
     const double ProposedYaw=Vehicle.Yaw+Steer*Step*97.*FMath::Clamp(DriveSpeed/370.,-1.,1.);
     const FRotator Heading(0,ProposedYaw,0);
@@ -147,7 +146,8 @@ bool AHarborPilot::RideInput(APlayerController* PC,float Dt)
         auto& Other=Crowd[N];
         if (N==Riding || Other.Life<=0) continue;
         const FVector Gap=Heading.UnrotateVector(Other.Ground-Next);
-        if (FMath::Abs(Gap.X)>Vehicle.Half.X+Other.Half.X || FMath::Abs(Gap.Y)>Vehicle.Half.Y+Other.Half.Y ||
+        const bool Crosswise=FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Other.Yaw-ProposedYaw)))>.7;
+        if (FMath::Abs(Gap.X)>Vehicle.Half.X+(Crosswise?Other.Half.Y:Other.Half.X) || FMath::Abs(Gap.Y)>Vehicle.Half.Y+(Crosswise?Other.Half.X:Other.Half.Y) ||
             FMath::Abs(Gap.Z)>95. || Gap.Y*DriveSpeed<=0.) continue;
         if (Other.Person && FMath::Abs(DriveSpeed)>280.)
             HurtStreet(N,float(FMath::Abs(DriveSpeed)*.15));
