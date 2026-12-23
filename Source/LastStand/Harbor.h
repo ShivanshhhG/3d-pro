@@ -23,12 +23,28 @@ public:
     AHarborPilot();
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
+    virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
     int32 Stage = 0;
     FVector Objective() const;
 private:
     TWeakObjectPtr<AActor> Drone;
     float Cooldown = 0;
     void ResetPilot();
+    void MakeSuit();
+    void PoseSuit(float Delta);
+    void ToggleJets() { bToggleRequested = true; }
+    void Retry() { bRetryRequested = true; }
+    void Leap() { bJumpRequested = true; }
+    bool bToggleRequested=false, bRetryRequested=false, bJumpRequested=false;
+    float Gait=0, Lean=0, Stride=0;
+    USceneComponent* Spine=nullptr;
+    USceneComponent* HeadJoint=nullptr;
+    USceneComponent* Arms[2]{};
+    USceneComponent* Elbows[2]{};
+    USceneComponent* Hips[2]{};
+    USceneComponent* Knees[2]{};
+    USceneComponent* Boots[2]{};
+    USceneComponent* Palms[2]{};
 };
 
 UCLASS()

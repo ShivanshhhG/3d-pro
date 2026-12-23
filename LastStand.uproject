@@ -2,6 +2,7 @@
   "FileVersion": 3,
   "EngineAssociation": "5.9",
   "Category": "Games",
+  "Plugins": [{ "Name": "ProceduralMeshComponent", "Enabled": true }],
   "Modules": [
     { "Name": "LastStand", "Type": "Runtime", "LoadingPhase": "Default" }
   ]

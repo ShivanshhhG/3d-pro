@@ -18,7 +18,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "UObject/ConstructorHelpers.h"
+#include "Components/InputComponent.h"
 
 namespace
 {
@@ -49,61 +49,37 @@ AHarborPilot::AHarborPilot()
     bUseControllerRotationYaw = true;
     auto* Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Boom"));
     Arm->SetupAttachment(GetRootComponent());
-    Arm->TargetArmLength = 430;
-    Arm->SocketOffset = FVector(0,75,85);
     Arm->bUsePawnControlRotation = true;
     CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"))->SetupAttachment(Arm, USpringArmComponent::SocketName);
 
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-    auto Plate = [&](FName Label, FVector Offset, FVector Size, FName Finish, bool Rounded=true, float Roll=0)
+    Arm->TargetArmLength = 320;
+    Arm->SocketOffset = FVector(0,52,59);
+}
+
+void AHarborPilot::SetupPlayerInputComponent(UInputComponent* Input)
+{
+    Super::SetupPlayerInputComponent(Input);
+    Input->BindKey(EKeys::F,IE_Pressed,this,&AHarborPilot::ToggleJets);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Top,IE_Pressed,this,&AHarborPilot::ToggleJets);
+    Input->BindKey(EKeys::SpaceBar,IE_Pressed,this,&AHarborPilot::Leap);
+    Input->BindKey(EKeys::Gamepad_FaceButton_Bottom,IE_Pressed,this,&AHarborPilot::Leap);
+    Input->BindKey(EKeys::R,IE_Pressed,this,&AHarborPilot::Retry);
+    Input->BindKey(EKeys::Gamepad_Special_Right,IE_Pressed,this,&AHarborPilot::Retry);
+    Input->BindAxisKey(EKeys::MouseX);
+    Input->BindAxisKey(EKeys::MouseY);
+    if (auto* PC=Cast<APlayerController>(GetController()))
     {
-        auto* Part = CreateDefaultSubobject<UStaticMeshComponent>(Label);
-        Part->SetupAttachment(GetRootComponent());
-        Part->SetStaticMesh(Rounded ? Sphere.Object : Cube.Object);
-        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Part->SetRelativeLocation(Offset);
-        Part->SetRelativeRotation(FRotator(0,0,Roll));
-        Part->SetRelativeScale3D(Size/100.);
-        Part->ComponentTags.Add(Finish);
-    };
-    Plate(TEXT("Helmet"),{0,0,65},{39,35,42},TEXT("Pearl"));
-    Plate(TEXT("Visor"),{5,0,67},{40,37,17},TEXT("Carbon"));
-    Plate(TEXT("Collar"),{0,0,44},{38,46,14},TEXT("Copper"));
-    Plate(TEXT("Body"),{0,0,18},{40,58,71},TEXT("Carbon"));
-    Plate(TEXT("Harness"),{-12,0,26},{28,54,46},TEXT("Pearl"));
-    Plate(TEXT("Spine"),{-25,0,25},{6,14,44},TEXT("Carbon"),false);
-    Plate(TEXT("Reactor"),{-29,0,28},{6,9,25},TEXT("Glow"),false);
-    Plate(TEXT("Waist"),{0,0,-12},{34,44,19},TEXT("Copper"));
-    for (int32 Side : {-1,1})
-    {
-        const double D = Side;
-        auto Name = [Side](const TCHAR* Stem){return FName(*FString::Printf(TEXT("%s_%d"),Stem,Side));};
-        Plate(Name(TEXT("Shoulder")),{0,D*31,36},{31,24,28},TEXT("Pearl"));
-        Plate(Name(TEXT("Arm")),{0,D*35,6},{16,17,57},TEXT("Carbon"),true,Side*8.f);
-        Plate(Name(TEXT("Cuff")),{0,D*38,-3},{21,21,30},TEXT("Copper"));
-        Plate(Name(TEXT("Thigh")),{0,D*12,-32},{23,21,45},TEXT("Carbon"));
-        Plate(Name(TEXT("Boot")),{0,D*13,-65},{23,21,43},TEXT("Pearl"));
-        Plate(Name(TEXT("Foot")),{6,D*13,-81},{33,22,14},TEXT("Carbon"));
-        Plate(Name(TEXT("Wing")) ,{-19,D*40,39},{25,70,6},TEXT("Copper"),false,Side*17.f);
-        Plate(Name(TEXT("Jet")) ,{-23,D*28,27},{24,19,54},TEXT("Carbon"));
-        Plate(Name(TEXT("Nozzle")),{-24,D*28,5},{19,17,14},TEXT("Glow"));
+        PC->SetInputMode(FInputModeGameOnly().SetConsumeCaptureMouseDown(false));
+        PC->SetShowMouseCursor(false);
+        PC->ResetIgnoreMoveInput();
+        PC->ResetIgnoreLookInput();
     }
 }
 
 void AHarborPilot::BeginPlay()
 {
     Super::BeginPlay();
-    TInlineComponentArray<UStaticMeshComponent*> Armor(this);
-    for (auto* Part : Armor)
-    {
-        FLinearColor Tint(.018f,.032f,.062f);
-        if (Part->ComponentHasTag(TEXT("Pearl"))) Tint=FLinearColor(.81f,.87f,.95f);
-        if (Part->ComponentHasTag(TEXT("Copper"))) Tint=FLinearColor(.95f,.31f,.05f);
-        if (Part->ComponentHasTag(TEXT("Glow"))) Tint=FLinearColor(.025f,1.f,1.f);
-        if (auto* Paint=Part->CreateDynamicMaterialInstance(0))
-            Paint->SetVectorParameterValue(TEXT("Color"),Tint);
-    }
+    MakeSuit();
     UWorld* World = GetWorld();
     auto* Sky = World->SpawnActor<AActor>();
     SkyPart<USkyAtmosphereComponent>(Sky);
@@ -112,6 +88,11 @@ void AHarborPilot::BeginPlay()
     Sun->SetAtmosphereSunLight(true);
     Sun->SetIntensity(18.f);
     Sun->SetLightColor(FLinearColor(1.f,.76f,.53f));
+    auto* Rim = SkyPart<UDirectionalLightComponent>(Sky);
+    Rim->SetWorldRotation(FRotator(-30,-35,0));
+    Rim->SetCastShadows(false);
+    Rim->SetLightColor(FLinearColor(.52f,.72f,1.f));
+    Rim->SetIntensity(4.f);
     auto* Mist = SkyPart<UExponentialHeightFogComponent>(Sky);
     Mist->SetFogDensity(.027f);
     Mist->SetStartDistance(4000.f);
@@ -253,8 +234,11 @@ void AHarborPilot::Tick(float Dt)
     if (!PC) return;
     auto* Move = GetCharacterMovement();
     auto Down = [PC](FKey Key){ return PC->IsInputKeyDown(Key); };
-    auto Tap = [PC](FKey Key){ return PC->WasInputKeyJustPressed(Key); };
-    if (Tap(EKeys::R) || Tap(EKeys::Gamepad_Special_Right) || GetActorLocation().Z < -1850)
+    const bool Toggle = bToggleRequested;
+    const bool JumpNow = bJumpRequested;
+    const bool ResetNow = bRetryRequested;
+    bToggleRequested=bJumpRequested=bRetryRequested=false;
+    if (ResetNow || GetActorLocation().Z < -1850)
     {
         ResetPilot();
         return;
@@ -263,11 +247,13 @@ void AHarborPilot::Tick(float Dt)
     float DX=0, DY=0;
     PC->GetInputMouseDelta(DX,DY);
     FRotator Aim = PC->GetControlRotation();
+    Aim.Yaw += (Down(EKeys::Right)-Down(EKeys::Left))*105*Dt;
+    Aim.Pitch += (Down(EKeys::Up)-Down(EKeys::Down))*75*Dt;
     Aim.Yaw += DX*.18 + PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX)*140*Dt;
     Aim.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Aim.Pitch)+DY*.18+
         PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY)*100*Dt,-80.,80.);
     PC->SetControlRotation(Aim);
-    if (Tap(EKeys::F) || Tap(EKeys::Gamepad_FaceButton_Top))
+    if (Toggle)
     {
         if (Move->IsFlying()) Move->SetMovementMode(MOVE_Falling);
         else
@@ -282,22 +268,17 @@ void AHarborPilot::Tick(float Dt)
     Move->BrakingDecelerationFlying = 4100;
     Move->MaxAcceleration = 4200;
     const FVector Ahead = FRotator(0,Aim.Yaw,0).Vector();
-    AddMovementInput(Ahead,Down(EKeys::W)-Down(EKeys::S)+PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY));
-    AddMovementInput(FVector::CrossProduct(FVector::UpVector,Ahead),
-        Down(EKeys::D)-Down(EKeys::A)+PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX));
+    const float Forward = Down(EKeys::W)-Down(EKeys::S)+PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY);
+    const float Right = Down(EKeys::D)-Down(EKeys::A)+PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX);
+    AddMovementInput(Move->IsFlying()? Aim.Vector() : Ahead,Forward);
+    AddMovementInput(FVector::CrossProduct(FVector::UpVector,Ahead),Right);
     if (Move->IsFlying())
     {
-        for (int32 Side : {-1,1})
-        {
-            const FVector Jet = GetActorTransform().TransformPosition(FVector(-24,28.*Side,5));
-            const FVector Tail = Jet-FVector(0,0,42)-GetVelocity()*.035;
-            DrawDebugLine(GetWorld(),Jet,Tail,FColor::Cyan,false,.045f,0,6);
-            DrawDebugLine(GetWorld(),Jet,(Jet+Tail)*.5,FColor::White,false,0,0,3);
-        }
         AddMovementInput(FVector::UpVector,(Down(EKeys::SpaceBar)||Down(EKeys::Gamepad_FaceButton_Bottom))-
             (Down(EKeys::Q)||Down(EKeys::Gamepad_FaceButton_Right)));
     }
-    else if (Tap(EKeys::SpaceBar)||Tap(EKeys::Gamepad_FaceButton_Bottom)) Jump();
+    else if (JumpNow) Jump();
+    PoseSuit(Dt);
 
     const FVector Here = GetActorLocation();
     if (Stage==0)
@@ -307,7 +288,7 @@ void AHarborPilot::Tick(float Dt)
         if (FVector::Dist(Here,Beacon)<680) Stage=1;
     }
     Cooldown -= Dt;
-    if (Cooldown<=0 && (Down(EKeys::LeftMouseButton)||Down(EKeys::Gamepad_RightTrigger)))
+    if (Cooldown<=0 && (Down(EKeys::E)||Down(EKeys::LeftMouseButton)||Down(EKeys::Gamepad_RightTrigger)))
     {
         Cooldown=.24f;
         FVector Eye;
@@ -326,7 +307,7 @@ void AHarborPilot::Tick(float Dt)
                 Stage=2;
             }
         }
-        DrawDebugLine(GetWorld(),Here+Ahead*35,End,FColor::Cyan,false,.12f,0,9);
+        DrawDebugLine(GetWorld(),Palms[1]->GetComponentLocation(),End,FColor::Cyan,false,.12f,0,9);
     }
     if (Stage==2 && Move->IsMovingOnGround() && FVector::Dist2D(Here,Pad)<710 &&
         FMath::Abs(Here.Z-Pad.Z-92)<12) Stage=3;
@@ -362,8 +343,11 @@ void AHarborHUD::DrawHUD()
     DrawRect(FLinearColor(.01f,.03f,.06f,.86f),X*2-220,24,198,54);
     DrawText(FString::Printf(TEXT("%s    %03d KM/H"),Airborne ? TEXT("FLIGHT") : TEXT("SUIT"),FMath::RoundToInt(Speed)),Aqua,X*2-204,38);
     DrawRect(Aqua,X*2-204,64,165*FMath::Clamp(Speed/119.f,0.f,1.f),3);
+    if (PC->IsInputKeyDown(EKeys::W) || PC->IsInputKeyDown(EKeys::S) ||
+        PC->IsInputKeyDown(EKeys::A) || PC->IsInputKeyDown(EKeys::D))
+        DrawText(TEXT("MOVE INPUT"),Aqua,X*2-204,84);
     DrawRect(FLinearColor(0,.015f,.04f,.8f),20,Y*2-56,670,36);
-    DrawText(TEXT("WASD Move    F Flight    Space Up / Jump    Q Down    Shift Boost    Click Fire    R Retry"),
+    DrawText(TEXT("WASD Move    F Flight    Space Up / Jump    Q Down    Shift Boost    E / Click Fire    R Retry"),
         FLinearColor::White,32,Y*2-46);
 }
 

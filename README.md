@@ -23,16 +23,16 @@ With Unreal Engine 5.9, Xcode and the Metal Toolchain installed, run `bash Start
 
 ## Harbour Run
 
-Close the editor before rebuilding. Press Play in the Entry map and click the viewport. The city spawns at runtime. The pilot uses primitive armour parts and the target is an orange cube. This course tests movement and aiming.
+Close the editor before rebuilding. Press Play in the Entry map and click the viewport. The city spawns at runtime. The pilot uses articulated procedural armour and the target is an orange cube. This course tests movement and aiming.
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
-| Move and look | WASD and mouse | Left and right sticks |
+| Move and look | WASD and mouse or arrow keys | Left and right sticks |
 | Toggle flight | F | Y |
 | Jump or climb | Space | A |
 | Descend | Q | B |
 | Boost | Left Shift | Left bumper |
-| Fire | Left click | Right trigger |
+| Fire | Left click or E | Right trigger |
 | Retry | R | Menu |
 
 Climb to the cyan ring, hit the orange cube and drop onto the mint pad by switching off flight. Stop and press Play again for a new run.
@@ -44,3 +44,7 @@ Outside Play mode, use File > Save Current Level As to save a project copy under
 ### Direct play on macOS
 
 Quit Unreal Editor, then run `bash PlayMac.command` from the clone. This builds the editor module and launches a standalone session using the installed editor and the explicit Harbour mode. Keep Terminal open for log output. Quit with Command-Q. Use StartMac.command separately when editing maps.
+
+## Input check
+
+Click the game window once. Hold W on the roof. MOVE INPUT should appear under the speed display, even against a wall. Tap F to switch to FLIGHT. Use W with the up/down arrows to steer vertically, or climb with Space and descend with Q. E also fires without using a trackpad button.

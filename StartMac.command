@@ -13,6 +13,6 @@ fi
 if [[ "${1:-}" == "--play" ]]; then
     exec "$editor/Contents/MacOS/UnrealEditor" "$project" \
         '/Engine/Maps/Entry?game=/Script/LastStand.HarborMode' \
-        -game -windowed -ResX=1440 -ResY=900 -log -stdout
+        -game -windowed -ResX=1600 -ResY=900 -stdout
 fi
 open -n "$editor" --args "$project"
