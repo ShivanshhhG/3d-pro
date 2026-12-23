@@ -16,7 +16,7 @@ def rod(a,b,r,c,n=8):
 def wheel(x,y,r,width,accent):
     def disc(d,w,c):
         loft([(x-w,y,r,d,d),(x+w,y,r,d,d)],c,32,0)
-    if x:
+    if x or width==10:
         disc(r,width,0x101119)
         disc(.76*r,width+.3,chrome)
         disc(.71*r,width+.6,0x191c26)
@@ -41,38 +41,108 @@ def wheel(x,y,r,width,accent):
             def at(d,a):return (x+side*(width+1),y+d*cos(a),r+d*sin(a))
             rod(at(4,t),at(.72*r,t+.23),1.15 if x else .72,chrome,5)
 
-# Longitudinal sections specify nose, waist and roof independently.
-for j,(paint,roof,half,axle) in enumerate([(0xd45719,183,231,147),(0xf1f4ed,147,219,140),
-                                          (0x232332,111,226,146),(0x314256,211,252,161)]):
-    low=j==2
-    van=j==3
-    belt=[102,86,68,99][j]
-    def shell(rows,c):
-        loft([(0,y,(z+b)/2,(z-b)/2,w) for y,b,z,w in rows],c,28,1,.39)
-    shell([(-half,24,belt-12,84),(-half+18,15,belt,94),(0,14,belt,93),
-           (axle,15,belt-5,96),(half-12,15,belt-(31 if low else 10),91),(half,23,belt-(36 if low else 17),82)],paint)
-    back=-half+9 if van else (-201 if j==0 else -161)
-    front=143 if van else 111
-    shell([(back,belt-6,belt+5,87),(back+(14 if van else 46),belt-6,roof-4,79),
-           (26,belt-6,roof,78),(front,belt-6,belt+1,87)],glass)
-    bar(0,(back+44)/2,roof,76,(44-back)/2-8,3,paint if not low else black)
-    bar(0,half,34,48,2,12 if not low else 6,black)
-    for z in [31,35,39]:bar(0,half+2,z,44,1,.55,chrome)
-    bar(0,-half,39,22,2,6,0xf5ead6)
-    bar(0,-half,21,83,3,4,black)
+# One hub-centred rolling assembly shared by every axle.
+wheel(0,0,33,10,0xadb4c2)
+faces[:]=[(tuple(np.array(a)-[0,0,33]),tuple(np.array(b)-[0,0,33]),
+           tuple(np.array(c)-[0,0,33]),color) for a,b,c,color in faces]
+save('RoadWheel')
+
+def sweep(rows,colour):
+    for a,b in zip(rows,rows[1:]):
+        for k in range(len(a)):
+            face(a[k-1],a[k],b[k],colour)
+            face(a[k-1],b[k],b[k-1],colour)
+    for cap in [rows[0][::-1],rows[-1]]:
+        for k in range(1,len(cap)-1):face(cap[0],cap[k],cap[k+1],colour)
+
+def line(points,r,c):
+    for a,b in zip(points,points[1:]):rod(a,b,r,c)
+
+# Half length, axle, shoulder, roof, front DRL, paint and cabin outline.
+profiles=[
+ (231,147,105,183,81,0xdc5219,[-211,-174,-101,30,123]),
+ (219,140,88,149,65,0xd2dfeb,[-190,-126,-60,15,125]),
+ (226,146,78,114,51,0x465064,[-172,-80,-26,14,118]),
+ (252,161,101,211,77,0x294760,[-235,-217,-119,94,187])]
+for j,(half,axle,belt,roof,lamp,paint,cabin) in enumerate(profiles):
+    radius=37 if j==0 else 33
+    rows=[]
+    for y in sorted(set(list(range(-half,half,4))+[half,-axle,axle])):
+        # Rounded sills cut around each tyre, flared front and rear fenders.
+        dist=abs(abs(y)-axle)
+        arch=radius+5
+        bottom=radius+math.sqrt(arch**2-dist**2) if dist<=arch else 15
+        taper=max(0,(abs(y)-half+44)/44)
+        width=92+5*math.exp(-(dist/55)**2)-10*taper**2
+        top=max(bottom+3,belt-5*taper-(max(y,0)/half)**3*(18 if j==2 else 8))
+        side=[(width*.62,top),(width*.88,top-1),(width*.97,top-4),
+              (width,max(top-10,bottom+1)),(width-1,bottom+.42*(top-bottom)),
+              (width-4,bottom),(width-13,bottom-1)]
+        rows.append([(x,y,z) for x,z in side]+[(-x,y,z) for x,z in reversed(side)])
+    sweep(rows,paint)
+    bar(0,0,31,69,half-9,16,black)
+    # Pillars and chrome tracing the side glazing.
+    heights=[belt+2,roof-5,roof,roof-3,belt+1]
+    widths=[86,75,74,75,85]
+    loft([(0,y,(z+belt-6)/2,(z-belt+6)/2,w) for y,z,w in zip(cabin,heights,widths)],glass,40,1,.30)
+    loft([(0,y,z,3,71) for y,z in zip(cabin[1:4],heights[1:4])],paint,28,1,.42)
     for s in (-1,1):
-        for y in (-axle,axle):wheel(91*s,y,37 if j==0 else 33,12,paint)
-        bar(90*s,0,18,5,axle-36,4,black)
-        bar(88*s,-24,belt+1,2,105,1,chrome)
-        rod((s*88,-38,belt),(s*79,-38,roof),4,black)
-        oval(s*95,69,belt+7,11,7,4,paint)
-        for y in (-83,7):bar(s*94,y,belt-10,1,10,1.5,chrome)
-        bar(s*65,half-1,belt-(40 if low else 24),20,4,2,0xd7faff)
-        bar(s*60,-half,belt-22,24,3,3,0xff162d)
-        if van:
-            bar(s*83,-115,148,4,86,49,paint)
-            for k in range(3):rod((s*89,-190+k*31,107),(s*86,-132+k*31,177),4,0xb3f329)
-        if j==0:bar(s*65,-65,roof+6,3,92,3,black)
+        for y in (-axle,axle):
+            arc=[(s*96,y+(radius+6)*cos(t),radius+(radius+6)*sin(t)) for t in np.linspace(0,pi,21)]
+            line(arc,2,black)
+        outline=[(s*w,y,z-2) for y,z,w in zip(cabin,heights,widths)]
+        line(outline,3.3,paint)
+        line([(s*86,cabin[0],belt),(s*86,cabin[-1],belt)],1.5,chrome)
+        for y in ([-20] if j==2 else [-93,-12]):
+            rod((s*86,y,belt),(s*74,y,roof-4),4,black)
+            rod((s*92,y,20),(s*93,y,belt-5),.7,black)
+            bar(s*93,y+13,belt-14,1.5,8,1.3,chrome)
+        rod((s*84,73,belt),(s*99,65,belt+9),2.7,black)
+        oval(s*101,64,belt+10,11,5,4,paint)
+        bar(s*90,0,16,5,axle-43,3,black)
+        bar(s*62,half-1,lamp,20,2,5,black)
+        bar(s*57,-half,lamp,24,2,5,black)
+        bar(s*66,half-1,30,11,2,7,black)
+        oval(s*57,-half,20,7,3,4,chrome)
+        if j!=3:rod((s*52,123,belt-1),(s*38,half-34,belt-(10 if j==2 else 4)),1.2,paint)
+        if j==0:bar(s*63,-70,roof+5,3,95,2,black)
+        if j==3:
+            bar(s*82,-124,148,5,92,48,paint)
+            for k in range(3):rod((s*88,-197+k*30,111),(s*88,-128+k*30,176),4,0xb0e735)
+    # Separate grille and lamp assemblies, raised bash plate and front splitters.
+    white=0xd5f7ff
+    for s in (-1,1):
+        bar(s*63,half+2,lamp,17,1,1.6,white)
+        bar(s*57,-half-2,lamp,23,1,2,0xee1928)
+        if j==0:
+            bar(s*78,half+2,lamp-7,2,1,9,white)
+            bar(s*64,half+3,lamp-14,15,1,1,white)
+            bar(s*71,half+3,32,6,1,2,white)
+        if j==1:
+            rod((s*77,half+3,lamp),(s*73,half+3,31),1.6,white)
+        if j==2:
+            rod((s*48,half+3,lamp),(s*70,half-18,lamp+8),1.3,white)
+            bar(s*57,half+1,32,25,3,10,black)
+            for k in range(3):bar(s*56,half+5,25+k*6,20,1,1,0x536575)
+            rod((s*75,half+3,17),(s*94,half-57,15),2,black)
+            rod((s*79,-half-3,67),(s*86,-half+28,69),2,black)
+        if j==3:bar(s*61,half+2,lamp-7,18,1,1,white)
+    if j==0:
+        bar(0,half,65,47,3,21,black)
+        for k in range(-4,5):bar(9*k,half+4,65,2,2,18,0x606771)
+        for z in (46,84):bar(0,half+5,z,47,2,1.5,chrome)
+        bar(0,half,25,53,6,6,0x90979e)
+    elif j==2:
+        oval(0,half,34,28,6,18,black,p=.6)
+        bar(0,half+2,15,83,6,2,black)
+        bar(0,-half,69,84,8,2,black)
+    else:
+        bar(0,half,43,44,3,18,black)
+        for z in range(27,61,5):bar(0,half+4,z,41,1,.7,chrome if j==3 else 0x545d65)
+        bar(0,half+4,19,78,4,2,black)
+    oval(0,half+5,53 if j!=0 else 65,5,1,4,chrome)
+    bar(0,-half,38,22,2,6,0xece6c8)
+    bar(0,-half,17,78,3,3,black)
     save('Motor'+str(j))
 
 for i,paint in enumerate((0xcc1930,0x135eac,0x272632)):

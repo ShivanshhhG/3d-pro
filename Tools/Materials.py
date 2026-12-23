@@ -12,7 +12,7 @@ def material(name):
     if assets.does_asset_exist(folder + '/' + name):
         return None
     result = tools.create_asset(name, folder, u.Material, u.MaterialFactoryNew())
-    if name in ('CityTint', 'CrowdPaint', 'MarketStone', 'MarketLeaves', 'CityGlow', 'CityMetal', 'CityGlass'):
+    if name in ('CityTint', 'CrowdPaint', 'BoulevardStone', 'MarketLeaves', 'CityGlow', 'CityMetal', 'CityGlass', 'CurtainGlass', 'Lacquer'):
         result.set_editor_property('used_with_instanced_static_meshes', True)
     return result
 
@@ -59,7 +59,7 @@ for name, metal, rough, glow in [('CityTint', 0, .65, False), ('CityMetal', .54,
             output(c, key)
     save()
 
-mat = material('MarketStone')
+mat = material('BoulevardStone')
 if mat:
     stone = Path(__file__).with_name('Promenade.usf').read_text()
     pos = node(u.MaterialExpressionWorldPosition, -920, 0)
@@ -158,4 +158,32 @@ if mat:
     shine = node(u.MaterialExpressionConstant, -310, 260)
     shine.set_editor_property('r', .19)
     output(shine, 'ROUGHNESS')
+    save()
+
+# Instanced tower glass and vehicle clear coat. All inputs are mesh or world data.
+for name, metallic, roughness in [('CurtainGlass', .52, .23), ('Lacquer', .38, .21)]:
+    mat = material(name)
+    if not mat:
+        continue
+    spec = [('ViewDir', u.MaterialExpressionCameraVectorWS), ('Nrm', u.MaterialExpressionPixelNormalWS)]
+    if name == 'Lacquer':
+        spec.append(('PaintRGB', u.MaterialExpressionVertexColor))
+    else:
+        spec.append(('Coord', u.MaterialExpressionWorldPosition))
+    surface = node(u.MaterialExpressionCustom, -380, 0)
+    pins = []
+    for key, kind in spec:
+        pin = u.CustomInput()
+        pin.set_editor_property('input_name', key)
+        pins.append(pin)
+    surface.set_editor_property('inputs', pins)
+    surface.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT3)
+    surface.set_editor_property('code', Path(__file__).with_name(name+'.usf').read_text())
+    for i, (key, kind) in enumerate(spec):
+        assert edit.connect_material_expressions(node(kind, -820, i*230), '', surface, key)
+    output(surface, 'BASE_COLOR')
+    for i, (key, value) in enumerate([('ROUGHNESS', roughness), ('METALLIC', metallic)]):
+        scalar = node(u.MaterialExpressionConstant, -300, 300+i*120)
+        scalar.set_editor_property('r', value)
+        output(scalar, key)
     save()

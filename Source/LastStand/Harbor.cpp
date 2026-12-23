@@ -23,7 +23,7 @@
 
 namespace
 {
-const FVector Launch(-3330,0,-1900);
+const FVector Launch(-3860,0,-1900);
 const FRotator StreetView(-4,180,0);
 const FVector Beacon(4800,0,1650);
 const FVector Pad(11800,0,600);
@@ -164,7 +164,9 @@ void AHarborPilot::BeginPlay()
     }
     Detail(Light,Pad+FVector(0,0,7),{78,420,4});
     FRandomStream Rng(71);
-    auto* Pavement = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/MarketStone.MarketStone"));
+    auto* Pavement = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/BoulevardStone.BoulevardStone"));
+    auto* CurtainGlass=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CurtainGlass.CurtainGlass"));
+    auto* Panes=Batch(FLinearColor::White,CurtainGlass);
     for (int32 I=-4; I<=12; ++I)
     {
         if (I==3 || I==4) continue;
@@ -172,14 +174,15 @@ void AHarborPilot::BeginPlay()
         if (Pavement) RoadBlock->GetStaticMeshComponent()->SetMaterial(0,Pavement);
         for (int32 K=-6; K<=6; ++K)
         {
-            Detail(Light,{I*2000.,K*2100.,-2018},{880,13,3});
             if (K==0) continue;
             // Vary the street wall, glazing pattern and roof line independently.
             const int32 Style=Rng.RandRange(0,3);
             const double H = 365.*Rng.RandRange(6,26);
-            const FVector Base(I*2000.,K*2100.,-2020);
+
             const bool Avenue = I==-2 || I==-1 || I==1 || I==2 || I==7 || I==8;
-            const double Width = Avenue ? 1110 : Rng.RandRange(1090,1580);
+            const double Setback=(I==-2 || I==1 || I==7)?-600.:600.;
+            const FVector Base(I*2000.+(Avenue?Setback:0.),K*2100.,-2020);
+            const double Width = Avenue ? 1110 : Rng.RandRange(1090,1420);
             const double Depth = Rng.RandRange(1170,1640);
             const FVector Top = Base+FVector(0,0,H);
             const FLinearColor Cladding[]={{.055f,.47f,.51f},{.81f,.22f,.105f},{.095f,.21f,.56f},{.77f,.63f,.43f}};
@@ -203,8 +206,8 @@ void AHarborPilot::BeginPlay()
             for (double Floor=650; Floor<H-100; Floor+=365)
             {
                 const double Pane = Style==1 ? 174 : 267;
-                Detail(Dark,Base+FVector(0,0,Floor),{Width+8,Depth+8,Pane});
-                const float Lit=Rng.FRandRange(.06f,.54f);
+                Detail(Panes,Base+FVector(0,0,Floor),{Width+8,Depth+8,Pane});
+                const float Lit=Rng.FRandRange(.02f,.09f);
                 for (int32 N=-3; N<=3; ++N)
                 {
                     const double X=N*Width/7., Y=N*Depth/7.;

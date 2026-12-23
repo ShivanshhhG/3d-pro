@@ -1,0 +1,6 @@
+float3 ray = reflect(-ViewDir,Nrm);
+float fresnel = pow(1.-saturate(dot(ViewDir,Nrm)),4.);
+float streak = pow(saturate(1.-abs(ray.z-.24-.08*sin(ray.x*6.))),24.);
+float3 pigment = PaintRGB.rgb;
+float3 sky = float3(.36,.61,.86)*(.07+.24*fresnel+.38*streak);
+return pigment*(.86+.43*saturate(Nrm.z)) + sky*smoothstep(-.28,.3,ray.z);

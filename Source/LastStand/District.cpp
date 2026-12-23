@@ -10,7 +10,7 @@
 
 namespace
 {
-enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, ArmStart=SleeveStart+4, JeansPart=ArmStart+4, ShinPart, ShoePart, BikeStart, RainPart=BikeStart+3, PetalPart, AmberPart, BannerPart, HemPart, CoreFX, FireFX, CountParts };
+enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, ArmStart=SleeveStart+4, JeansPart=ArmStart+4, ShinPart, ShoePart, BikeStart, RainPart=BikeStart+3, PetalPart, AmberPart, BannerPart, HemPart, CoreFX, FireFX, RimPart, CountParts };
 constexpr double Streets[]={-3000.,3000.,15000.};
 constexpr double Road=-2020.;
 constexpr int32 Spokes=16;
@@ -58,6 +58,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         StreetParts.Emplace(Pool(I==Rubber?Tube:(I==Skin||I==Coat||I==ShellBlack?Ball:Cube),
             Colors[I],I==Pearl||I==Tail||I==Pulse?Lamp:Alloy));
     auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CrowdPaint.CrowdPaint"));
+    auto* Lacquer=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Lacquer.Lacquer"));
     TArray<UStaticMesh*> Models;
     for (const TCHAR* Prefix : {TEXT("Motor"),TEXT("Walker"),TEXT("Sleeve"),TEXT("Arm")})
         for (int32 J=0;J<4;++J)
@@ -72,7 +73,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     for (auto* Model:Models)
     {
         auto* Part=Pool(Model?Model:Cube,FLinearColor::White,nullptr);
-        if (Model) Part->SetMaterial(0,Paint);
+        if (Model) Part->SetMaterial(0,StreetParts.Num()<WalkerStart && Lacquer?Lacquer:Paint);
         StreetParts.Emplace(Part);
     }
     StreetParts.Emplace(Pool(Cube,{.22f,.32f,.39f},Lamp));
@@ -82,6 +83,8 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     StreetParts.Emplace(Pool(Cube,{.96f,.58f,.13f},Alloy));
     StreetParts.Emplace(Pool(Ball,{16.f,7.f,2.f},Lamp));
     StreetParts.Emplace(Pool(Ball,{9.f,.48f,.03f},Lamp));
+    auto* RimMesh=ReadStreetMesh(TEXT("RoadWheel"),Paint);
+    StreetParts.Emplace(Pool(RimMesh?RimMesh:Tube,FLinearColor::White,RimMesh?Paint:Alloy));
     auto* Web=Pool(Cube,{.46f,.66f,.72f},Lamp);
     auto* Curb=Pool(Cube,{.29f,.32f,.34f},nullptr);
     auto* Stripe=Pool(Cube,{.89f,.81f,.59f},nullptr);
@@ -92,15 +95,15 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     {
         for(double S : {-1.,1.})
         {
-            Add(Curb,{X+S*343,0,Road+5},{142,27700,10});
-            Add(Stripe,{X+S*257,0,Road+2},{7,27600,2});
+            Add(Curb,{X+S*882,0,Road+5},{324,27700,10});
+            Add(Stripe,{X+S*706,0,Road+2},{7,27600,2});
             for(int32 J=-6;J<=6;++J)
             {
-                const FVector Base(X+S*283,J*2100.,Road);
+                const FVector Base(X+S*746,J*2100.,Road);
                 Add(Curb,Base+FVector(0,0,220),{8,8,440});
                 Add(Light,Base+FVector(-S*40,0,442),{90,18,7});
                 for(int32 Z=0;Z<4;++Z)
-                    Add(Stripe,Base+FVector(-S*283,530.*Z,2),{9,178,2});
+                    Add(Stripe,Base+FVector(-S*386,530.*Z,2),{9,178,2});
             }
         }
     }
@@ -137,7 +140,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     if (TreeA) Pink->SetMaterial(0,Leaves?Leaves:Paint);
     if (TreeB) Green->SetMaterial(0,Leaves?Leaves:Paint);
     auto* Pavestone=Pool(Cube,{.52f,.49f,.44f},nullptr);
-    if (auto* Stone=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/MarketStone.MarketStone")))
+    if (auto* Stone=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/BoulevardStone.BoulevardStone")))
         Pavestone->SetMaterial(0,Stone);
     auto* Ivy=Pool(Ball,{.035f,.26f,.135f},nullptr);
     auto* Lime=Pool(Ball,{.29f,.62f,.115f},nullptr);
@@ -149,7 +152,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         {
             auto Tie=[&](int32 K)
             {
-                return FVector(X+K*75.,Row*2100.+420,Road+626+3.6*K*K);
+                return FVector(X+K*174.,Row*2100.+420,Road+626+3.6*K*K);
             };
             for(int32 K=-6;K<6;++K)
                 Edge->AddInstance(Segment(Tie(K),Tie(K+1),3),true);
@@ -161,15 +164,15 @@ void AHarborPilot::BuildDistrict(AActor* Host)
             }
         }
         for (int32 J=-5;J<=5;J+=2)
-            for(int32 Bar=-4;Bar<=4;++Bar)
+            for(int32 Bar=-12;Bar<=12;++Bar)
                 Add(Stripe,{X+Bar*58.,J*2100.+1050,Road+3},{32,277,2});
         for(double S : {-1.,1.})
         {
             for(int32 Step=-115;Step<=115;++Step)
-                Add(Pavestone,{X+S*345,Step*119.,Road+10},{147,116,3});
+                Add(Pavestone,{X+S*882,Step*119.,Road+10},{324,118,3});
             for(int32 J=-6;J<6;++J)
             {
-                const FVector P(X+S*410,J*2100.+810,Road+10);
+                const FVector P(X+S*985,J*2100.+810,Road+10);
                 Add(Cedar,P+FVector(0,0,18),{86,151,36});
                 Add(Cream,P+FVector(0,0,37),{94,160,8});
                 Add(Edge,P+FVector(0,0,42),{82,148,3});
@@ -206,7 +209,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     {
         if (!J) continue;
         const int32 Index=(J+12+int32(X/2000.)+(S>0?2:0)+8)%8;
-        const FVector Wall(X+S*445,J*2100.,Road);
+        const FVector Wall(X+S*1045,J*2100.,Road);
         auto Trim=[&](UInstancedStaticMeshComponent* Group,double Inset,double Y,double Z,FVector Size)
         { Add(Group,Wall+FVector(-S*Inset,Y,Z),Size); };
         Trim(Display,18,0,158,{9,1110,270});
@@ -358,11 +361,13 @@ void AHarborPilot::AnimateDistrict(float Dt)
     for(double X : Streets)
     for(double Sign : {-1.,1.})
     {
+        for(int32 Lane=0;Lane<2;++Lane)
         for(int32 J=0; J<11; ++J)
         {
             const bool Bike=J%4==1;
-            const double Y=Sign*(FMath::Fmod(T*760.+J*2390.+X+26000.,26300.)-13150.);
-            const FVector P(X+Sign*132,Y,Road);
+            const double Travel=T*(Lane?705.:1020.);
+            const double Y=Sign*(FMath::Fmod(Travel+J*2390.+X+26000.+Lane*1220.,26300.)-13150.);
+            const FVector P(X+Sign*(180.+360.*Lane),Y,Road);
             auto Place=[&](int32 Type,double Across,double Along,double Up,FVector Size, double Tilt=0.)
             {
                 Frames[Type].Emplace(FRotator(0,0,Tilt),P+FVector(Across,Sign*Along,Up),Size*.01);
@@ -396,14 +401,23 @@ void AHarborPilot::AnimateDistrict(float Dt)
             {
                 if (bDetailedTraffic)
                 {
-                    const int32 BodyType=(J+J/4+int32(X/1000.)+8)%4;
+                    const int32 BodyType=(J+J/4+Lane+int32(X/1000.)+8)%4;
                     const double Nose[]={231,219,226,252};
-                    const double Belt[]={102,86,68,99};
-                    Frames[CarStart+BodyType].Emplace(FRotator(0,Sign>0?0:180,0),P,FVector(1.));
+                    const double LampZ[]={81,65,51,77};
+                    const double Axles[]={147,140,146,161};
+                    const double Radius=BodyType==0?37.:33.;
+                    const FQuat Heading=FRotator(0,Sign>0?0:180,0).Quaternion();
+                    Frames[CarStart+BodyType].Emplace(Heading,P,FVector(1.));
                     for (double S : {-1.,1.})
                     {
-                        Place(Pearl,S*65,Nose[BodyType]+3,Belt[BodyType]-(BodyType==2?40:24),{28,5,7});
-                        Place(Tail,S*60,-Nose[BodyType]-3,Belt[BodyType]-22,{33,4,7});
+                        Place(Pearl,S*63,Nose[BodyType]+1,LampZ[BodyType],{34,3,3});
+                        Place(Tail,S*57,-Nose[BodyType]-1,LampZ[BodyType],{46,3,4});
+                        for (double Axle : {-1.,1.})
+                        {
+                            const FVector Hub=P+FVector(S*83,Axle*Axles[BodyType],Radius);
+                            Frames[RimPart].Emplace(Heading*FQuat(FVector::ForwardVector,-Travel/Radius),
+                                Hub,FVector(1.,Radius/33.,Radius/33.));
+                        }
                     }
                     continue;
                 }
@@ -425,7 +439,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
             const double Seed=J*2.39996+X*.001+Sign;
             const double Walk=T*116.+44.*FMath::Sin(.47*T+Seed);
             const double Along=Sign*(FMath::Fmod(Walk+J*1470.+X+26000.,26500.)-13250.);
-            const FVector P(X+Sign*(331.+6.*FMath::Sin(Seed+.002*Walk)),Along,Road+11.5);
+            const FVector P(X+Sign*(850.+24.*FMath::Sin(Seed+.002*Walk)),Along,Road+11.5);
             if (bDetailedTraffic)
             {
                 const int32 Style=J%4;
@@ -500,17 +514,6 @@ void AHarborPilot::AnimateDistrict(float Dt)
             }
         }
     }
-    // The tower scans travel upward in opposing waves over the street grid.
-    for(int32 I=-4;I<=12;++I)
-    {
-        if (I==3||I==4) continue;
-        for(double S : {-1.,1.})
-        {
-            const double Height=FMath::Fmod(T*257.+(I+5)*315.+S*70,1590.);
-            Frames[Pulse].Emplace(FQuat::Identity,FVector(I*2000.,S*2100.,Road+460+Height),
-                FVector(11.65,16.8,.068));
-        }
-    }
     // Recycle a deterministic field around the camera in world space.
     const FVector Observer=GetActorLocation();
     for(double X : Streets)
@@ -518,7 +521,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
     for(int32 K=-5;K<=5;++K)
     {
         const double Breeze=FMath::Sin(1.7*T+Row+.38*K);
-        const FVector LightPos(X+K*75.+Breeze*4,Row*2100.+420,Road+581+3.6*K*K);
+        const FVector LightPos(X+K*174.+Breeze*4,Row*2100.+420,Road+581+3.6*K*K);
         Frames[AmberPart].Emplace(FRotator(10*Breeze,0,0),LightPos,FVector(.34,.34,.48));
     }
     // Hinged strips share endpoints so each banner stays pinned to its pole.
@@ -527,7 +530,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
     for(int32 J=-6;J<=6;++J)
     {
         if (!J) continue;
-        FVector Pin(X+S*245,J*2100.+551,Road+412);
+        FVector Pin(X+S*845,J*2100.+551,Road+412);
         const double Phase=T*2.5+X*.001+J*1.35+S;
         for(int32 K=0;K<9;++K)
         {
@@ -542,7 +545,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
     for(int32 K=0;K<216;++K)
     {
         const double Phase=T*1.56+K*2.41;
-        const double X=Streets[K%3]+327*FMath::Sin(K*3.13)+129*FMath::Cos(Phase*.45);
+        const double X=Streets[K%3]+920*FMath::Sin(K*3.13)+129*FMath::Cos(Phase*.45);
         const double Y=FMath::Fmod(1667.*K+T*82.+13800,27600.)-13800.+41*FMath::Sin(Phase);
         const double Z=Road+520.-FMath::Fmod(K*213.+T*47.,504.)+5*FMath::Cos(Phase);
         Frames[PetalPart].Emplace(FRotator(Phase*46,K*33,Phase*54),FVector(X,Y,Z),FVector(.108,.053,.013));
