@@ -21,8 +21,7 @@ void AHarborPilot::HurtStreet(int32 Id,float Amount)
     if (Unit.Life>0) return;
     Unit.FellAt=StreetClock;
     if (Unit.Person) return;
-    BurstAt=Unit.Ground+FVector(0,0,80);
-    BurstAge=0;
+    StartBurst(Unit.Ground+FVector(0,0,80));
     for (int32 N=0;N<Crowd.Num();++N)
     {
         if (Crowd[N].Life<=0) continue;
@@ -182,7 +181,6 @@ bool AHarborPilot::RideInput(APlayerController* PC,float Dt)
     StreetPrompt=FString::Printf(TEXT("%s   %d km/h    Hull %.0f%%    X Exit    Space Brake"),
         Chauffeur?TEXT("Hired ride"):TEXT("WASD Drive"),int32(FMath::Abs(DriveSpeed)*.036),Vehicle.Life);
     bToggleRequested=bJumpRequested=false;
-    BurstAge+=Dt;
     AnimateDistrict(Dt);
     return true;
 }

@@ -49,21 +49,26 @@ Quit Unreal Editor, then run `bash PlayMac.command` from the clone. This builds 
 
 Click the game window once. Hold W on the street. MOVE INPUT should appear under the speed display, even against a wall. Tap F to switch to FLIGHT. Use W with the up/down arrows to steer vertically, or climb with Space and descend with Q. E also fires without using a trackpad button.
 
-### Storm lighting and suit inspection
+### Daylight and storm presets
 
-Hold C while standing still to face the camera. The normal chase view returns on release. The armour is a procedural interpretation of the supplied front view. Back plates and joint detailing are original.
+Daylight is the default in both Play and the editor. The sun lights the city from the northeast. A cool fill, teal distance fog, moving cloud banks and a fixed filmic exposure keep the skyline readable as you turn. Run `bash PlayMac.command --storm` to play under the eclipse with cycling rain, wet roads and lightning. For a direct editor launch the flag is `-HarborStorm`.
 
-The Mac launcher runs the Unreal Python material builder on first use and when its style inputs change, using the bundled Python editor plugin. It creates local assets under Content/HarborGenerated. The first run can take longer during shader compilation. If a material is missing the launcher reports incomplete setup and retries on the next launch. The editor project uses these generated materials locally. Build them before cooking on another platform.
+The Mac launcher runs the Unreal Python material builder on first use, when a required material is missing or when the style sources change. It uses the bundled Python editor plugin. The first run can take longer during shader compilation. Keep edits in `Tools/Materials.py` and the corresponding `.usf` files. The builder refreshes the affected graphs in place under `Content/HarborGenerated` and reuses unrelated materials. A compilation error stops setup before the launcher marks it complete. Build these local assets before cooking on another platform.
+
+### Visual checks
+
+1. Stand under a market tree, look up and watch the upper branches and leaf tips sway. The trunk base and flower boxes should stay planted.
+2. Fly toward the cyan gate. Its gold markers and inner ticks rotate in opposite directions. Crossing the gate clears it. Aim at the orange target and hold **E** or left click to see the white-gold beam, plasma strands, expanding rings and star sparks.
+3. Fly low over West Beach and the channel bridge. Look for white foam tracking the sand and pillar bases, turquoise over the shelves and deeper blue over open water. Entering the water still resets the pilot.
+4. Hold **C** to face the camera and inspect the suit. Release it and fly past rooftops to check the outline fade. The sky side of the skyline should stay clear.
 
 ### Cel shading and outlines
 
-Run `bash PlayMac.command` with the editor closed. The launcher checks the contents of `Tools/Materials.py`, `Tools/CelShade.usf` and `Tools/HarborInk.usf`. The builder refreshes the four cel materials and the outline material in place. Keep custom edits in these source files because the next rebuild replaces the five generated graphs. Existing unrelated materials are reused. A shader compile error stops setup before the launcher marks it complete.
-
 `Alloy` and `CityTint` read the existing `Color` parameter. `CrowdPaint` and `MarketLeaves` read vertex colours. The materials calculate three bands from the atmosphere sun direction and send the result to unlit emissive output. This keeps the colours stable through storm flashes. These surfaces do not receive standard PBR shadows or local lighting. Adjust `RimStrength`, `TealMix` and `Sheen` in the style table in `Tools/Materials.py`.
 
-`HarborInk` runs once per view after tone mapping. The 3×3 depth filter puts ink on the foreground side of silhouettes. It fades from 55 to 420 metres of camera depth. Hold C to inspect the suit, then fly past rooftops to see the distance fade. The sky side of the skyline should remain clear.
+`HarborInk` runs once per view after tone mapping. The 3×3 depth filter puts ink on the foreground side of silhouettes and fades from 55 to 420 metres of camera depth. It excludes submerged geometry so the underwater shelves do not show through the foam.
 
-For offline pixel tests, run `python3 Tests/StyleShaders.py` on a Linux system with EGL, OpenGL 4.3, ModernGL, NumPy, glslangValidator and spirv-cross. These tools are only needed for the standalone tests.
+For offline shader tests, run `python3 Tests/StyleShaders.py` and `python3 Tests/HarborShaders.py` on Linux with EGL, OpenGL 4.3, ModernGL, NumPy, glslangValidator and spirv-cross. The tests exercise shader math and mesh data independently of the Unreal runtime. These tools are only needed for the tests.
 
 ## Spider district
 
@@ -71,11 +76,11 @@ Start at the market crossing facing up the shopping avenue. Follow the boulevard
 
 On foot or in flight, hold E or left click to fire. Traffic and pedestrians have individual health. Damage stops vehicles, which smoke and explode at zero health. Blasts affect nearby people and traffic. Pedestrians flee nearby impacts and can fall when killed. Vehicle impacts can damage pedestrians and other vehicles. Traffic uses simplified collision bounds, not a rigid-body simulation. The radial webs and spiders are decorative. The harbour water still triggers a retry. Hold C for the front view of the helmet adapted from the supplied reference.
 
-Street actors share instanced mesh batches. Their animation updates at most about 60 times per second, separately from the player's frame rate.
+Street actors share instanced mesh batches. Their animation updates at most about 60 times per second. Flight jets, beam contact and bursts follow the camera every frame. The effects share one quad mesh, with additive light and translucent smoke. Up to twelve overlapping explosions animate independently.
 
-### Night market district
+### Market district
 
-Walk along the intersecting avenues to find the shops. The launcher generates StreetPaint and Pavement on first use. Look for `District custom meshes active: 1` in the log to verify the high-detail meshes loaded. If the material builder fails, traffic uses the earlier shapes.
+Walk along the intersecting avenues to find the shops. Look for `District custom meshes active: 1` in the log to verify the high-detail meshes loaded. Rebuild the vehicles, wheels and rider-free bike frame with `python3 Tools/Traffic.py` and NumPy.
 
 The four car meshes and articulated pedestrian parts are checked into Content/District as binary position, colour and triangle data. A packaged build must stage that directory as non-asset data. For editor play no additional downloads are needed.
 
@@ -83,9 +88,9 @@ The heads in Walker0–3 are adapted from [MakeHuman hm08 base.obj](https://gith
 
 ### Lantern avenues
 
-The district starts under an eclipse. Rain, road wetness, light and fog cycle automatically. Hold **M** to see your position and heading. **R** returns to the current flight checkpoint.
+Hold **M** to see your position and heading. **R** returns to the current flight checkpoint.
 
-The launcher imports the original generated shop art in Tools/Arcade.png and builds WindowArt and Canopy once. The four panels share a texture, and street trees share two mesh assets generated with Tools/StreetTrees.py. Store windows are decorative. Look above the roadway for moving lanterns and along the pavement for falling petals.
+The four shop panels share `Tools/Arcade.png`. Store windows are decorative. Look above the roadway for moving lanterns and along the pavement for falling petals. Run `python3 Tools/StreetTrees.py` to rebuild the layered blossom, maple and hanging vine meshes. Their colour high byte holds leaf flexibility. The loader stores bend and flutter weights in UV1 for `CanopyWind.usf`, leaving UV0 available for the woodland mask.
 
 ### Metropolitan grid
 

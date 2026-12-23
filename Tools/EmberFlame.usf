@@ -1,0 +1,10 @@
+// UV.y grows from the base towards the tip. Advect the tongues upward.
+float h = FXUV.y;
+float lane = sin(13.*h-Seconds*9.)+.51*sin(27.*h-Seconds*13.);
+float width = .65*(1.-h)*(.93+.23*lane);
+float x = abs(FXUV.x*2.-1.+lane*.18*h);
+float flame = 1.-smoothstep(.48*width,width+.02,x);
+float gold = 1.-smoothstep(.14,.52,x+h*.87);
+float3 rgb = float3(2.38,.32,.018)*flame+float3(3.7,2.56,.69)*gold;
+rgb += float3(.67,.14,.07)*exp(-4.*x);
+return rgb*smoothstep(.0,.125,h)*(1.-smoothstep(.68,.99,h))*(1.-smoothstep(.68,1.,x));

@@ -1,0 +1,54 @@
+// View-relative cloud deck. The second noise sample is a short step toward
+// light 0 so the scalloped, cream-coloured edges follow the actual sun.
+float3 ray = -normalize(EyeRay.xyz);
+float3 key = normalize(SunDir.xyz);
+float up = saturate(ray.z);
+float altitude = sqrt(up);
+float2 skyUV = ray.xy / (up + 0.19);
+float2 wind = Seconds * float2(-0.0095, -0.0034);
+float2 p = skyUV * float2(1.08,1.32) + wind + float2(5.87,2.44);
+float2 lightStep = (key.xy - 0.67 * ray.xy) * 0.13;
+float2 cloud = 0.0;
+float gain = 0.55;
+float veil = 0.0;
+[unroll] for (int octave=0; octave<5; ++octave)
+{
+    float2 value = 0.0;
+    [unroll] for (int k=0; k<2; ++k)
+    {
+        float2 uv = p + lightStep * k;
+        float2 cell = floor(uv);
+        float2 f = frac(uv);
+        f = f*f*(3.0-2.0*f);
+        float4 h = dot(cell,float2(1.0,157.0)) + float4(0.,1.,157.,158.);
+        h = frac(h * .1031);
+        h *= h+33.33;
+        h = frac(h*(h+h));
+        value[k] = lerp(lerp(h.x,h.y,f.x),lerp(h.z,h.w,f.x),f.y);
+    }
+    cloud += gain*value;
+    veil += gain*abs(value.x-.52);
+    p = float2(1.78*p.x-1.12*p.y,1.12*p.x+1.78*p.y)+13.8-wind*.32;
+    lightStep = float2(1.78*lightStep.x-1.12*lightStep.y,1.12*lightStep.x+1.78*lightStep.y);
+    gain *= .51;
+}
+
+float distanceToSun = length(ray-key);
+float glow = exp(-3.6*distanceToSun);
+float3 horizon = float3(.65,1.01,1.12);
+float3 sky = lerp(horizon,float3(.065,.48,1.03),smoothstep(.05,.73,altitude));
+sky = lerp(sky,float3(.038,.195,.71),smoothstep(.58,1.,altitude));
+sky += float3(1.0,.71,.31)*(.55*glow+1.6*exp(-16.*distanceToSun));
+sky += float3(6.,4.8,2.6)*(1.-smoothstep(.032,.036,distanceToSun));
+sky += float3(.12,.13,.14)*smoothstep(.20,.34,veil);
+
+float aa = clamp(fwidth(cloud.x),.003,.036);
+float body = smoothstep(.545-aa,.559+aa,cloud.x);
+float crown = smoothstep(-.006-aa,.023+aa,cloud.x-cloud.y+.18*(cloud.x-.61));
+float lining = smoothstep(.025,.10,cloud.x-cloud.y)*(1.-smoothstep(.56,.65,cloud.x));
+float3 shadow = lerp(float3(.35,.55,.96),float3(.76,.93,1.22),smoothstep(.56,.73,cloud.x));
+float3 sunlit = float3(1.67,1.63,1.48)+glow*float3(.83,.49,.24);
+float3 billow = lerp(shadow,sunlit,crown);
+billow += float3(1.05,.79,.39)*lining;
+sky = lerp(sky,billow,body*smoothstep(.005,.14,up));
+return lerp(horizon,sky,smoothstep(-.02,.10,ray.z));

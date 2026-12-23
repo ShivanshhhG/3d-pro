@@ -1,0 +1,22 @@
+// U runs from palm to impact. Keep the central ray continuous while two
+// counter-wound filaments and packets of energy race down its edges.
+float u = FXUV.x;
+float y = FXUV.y*2.-1.;
+float phase = u*32.0-Seconds*15.4;
+float fine = sin(phase*1.91+sin(phase*.43));
+float envelope = .68+.19*sin(phase*.69)+.13*fine;
+float radius = abs(y);
+float aa = clamp(.5*fwidth(y),.008,.12);
+float ray = 1.-smoothstep(.078-aa,.119+aa,radius);
+float strand = abs(y-.43*sin(phase+.46*fine));
+float twin = abs(y+.46*sin(phase+.55));
+float3 hot = float3(7.8,5.35,2.68);
+float3 blue = float3(.006,1.46,3.68);
+float3 fire = float3(4.13,.43,.009);
+float3 edge = lerp(blue,fire,.5+.5*sin(phase*.44+y*5.));
+float spark = pow(saturate(.5+.5*cos(phase*.5)),12.);
+float3 rgb = hot*ray*(.86+.22*envelope)+edge*exp(-5.*radius);
+rgb += (blue*(1.-smoothstep(.035,.085+aa,strand))+
+        fire*(1.-smoothstep(.03,.076+aa,twin)))*envelope;
+rgb += (.16+.85*spark)*edge*exp(-3.8*radius*radius);
+return rgb*(1.-smoothstep(.64,1.,radius));

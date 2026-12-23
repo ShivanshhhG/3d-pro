@@ -1,0 +1,24 @@
+// The centre is an open flight gate. Its main circumference is 78% of
+// the quad half extent, matching the mission trigger in world space.
+float2 p = FXUV.xy*2.-1.;
+float radius = length(p);
+float angle = atan2(p.y,p.x+1.e-7);
+float turn = angle-Seconds*.74;
+float aa = clamp(.48*fwidth(radius),.002,.022);
+float arc = abs(radius-.78);
+float ring = 1.-smoothstep(.007-aa,.011+aa,arc);
+float3 aqua = float3(.038,1.63,2.78);
+float3 ivory = float3(1.86,3.36,3.8);
+float3 amber = float3(3.8,1.55,.2);
+float3 rgb = ivory*ring + aqua*(.86*exp(-47.*arc)+.32*exp(-16.*arc));
+// Three chasing comets, an interrupted inner orbit and four sun compass tips.
+float comet = pow(saturate(.5+.5*cos(3.*turn)),9.);
+rgb += aqua*exp(-61.*abs(radius-.83))*(.42+1.65*comet);
+float ticks = 1.-smoothstep(.32,.38,abs(frac((angle+Seconds*.41)*3.8197186)-.5));
+rgb += aqua*ticks*(1.-smoothstep(.003-aa,.008+aa,abs(radius-.693)));
+float az = abs(frac(turn*.63661977+.5)-.5);
+float diamond = az*23.+abs(radius-.78)*6.8;
+rgb += amber*(1.-smoothstep(.79,.84+aa*6.,diamond));
+rgb += ivory*(1.-smoothstep(.05,.14+aa*4.,abs(diamond-.90)));
+float gateMask = smoothstep(.46,.62,radius)*(1.-smoothstep(.918,.99,radius));
+return gateMask*rgb*(.93+.07*sin(Seconds*3.2));

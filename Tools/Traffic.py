@@ -162,6 +162,9 @@ for i,paint in enumerate((0xcc1930,0x135eac,0x272632)):
     oval(0,-33,78,14,32,5,black)
     oval(0,-53,74,14,22,6,paint)
     oval(0,57,89,10,6,10,chrome)
+    # All three bikes share a chassis. Keep one without a rider for wrecks.
+    if i == 0:
+        save('CycleFrame', keep_faces=True)
     # Seated rider with bent knees, jacket, gloves and visor.
     oval(0,-19,109,21,15,29,0x262533)
     oval(0,-10,148,14,15,16,paint)

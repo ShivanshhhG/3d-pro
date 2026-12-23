@@ -1,43 +1,150 @@
-"""Generate two seeded, layered flowering tree meshes in centimetres."""
-from math import sin,cos,tau
+"""Bake layered street foliage. Positions are in cm, the high byte is leaf flexibility."""
+from math import cos, sin, tau, sqrt
 from pathlib import Path
 from random import Random
 import struct
 
-for name,colors in [('Blossom',[0x862e60,0xcc4e79,0xf58393,0xffbec3,0xffe0ca]),('Maple',[0x155055,0x20816e,0x63b768,0xb4ce54,0xe6db68])]:
-    r=Random(name)
-    verts=[];indices=[]
-    def trunk(x,y,z,u,v,w,rad):
-        start=len(verts)
-        for a,b,c,s in [(x,y,z,rad),(u,v,w,rad*.60)]:
-            for i in range(8):
-                verts.append((a+s*cos(i*tau/8),b+s*sin(i*tau/8),c,0x664043))
-        for i in range(8):
-            a=start+i;b=start+(i+1)%8
-            indices.extend([a,b+8,b,a,a+8,b+8])
-    trunk(0,0,0,8,-2,178,14)
-    for j in range(10):
-        t=j*2.4; d=128-10*j
-        x,y,z=cos(t)*d,sin(t)*d,232+j*18
-        trunk(7,-2,158,x*.45,y*.45,210+8*j,7)
-        trunk(x*.45,y*.45,210+8*j,x,y,z+22,4)
-        for k in range(9):
-            a,b,c=x+r.uniform(-47,47),y+r.uniform(-50,50),z+r.uniform(-20,32)
-            width=r.uniform(29,62)
-            start=len(verts)
-            for layer in range(5):
-                f=[.14,.83,1,.74,.12][layer]
-                for i in range(9):
-                    p=i*tau/9+.15*layer
-                    rad=width*f*r.uniform(.86,1.15)
-                    verts.append((a+rad*cos(p),b+rad*sin(p),c+(layer-2)*width*.34+r.uniform(-4,4),colors[min(4,max(0,layer+r.choice([-1,0,0,0])))]))
-            for layer in range(4):
-                for i in range(9):
-                    m=start+9*layer+i;n=start+9*layer+(i+1)%9
-                    indices.extend([m,n+9,n,m,m+9,n+9])
-            for i in range(1,8):
-                indices.extend([start,start+i,start+i+1,start+36,start+37+i,start+36+i])
-    with open(Path(__file__).resolve().parents[1]/'Content/District'/(name+'.street'),'wb') as f:
-        f.write(struct.pack('<II',len(verts),len(indices)))
-        for v in verts:f.write(struct.pack('<fffI',*v))
-        f.write(struct.pack('<%dI'%len(indices),*indices))
+DISTRICT = Path(__file__).resolve().parents[1] / 'Content' / 'District'
+ROSE = (0x812947, 0xBD3868, 0xEC6381, 0xFFABB0, 0xFFE2C9)
+JADE = (0x164044, 0x1A6C58, 0x459958, 0x89C455, 0xD7E973)
+BARK = (0x493340, 0x6A4140, 0x955B46, 0xBB7859)
+
+
+def offset(p, heading, reach, lift, side=0.):
+    x, y, z = p
+    return (x + reach*cos(heading) - side*sin(heading),
+            y + reach*sin(heading) + side*cos(heading), z + lift)
+
+
+def between(p, q, t):
+    return tuple(a*(1.-t)+b*t for a, b in zip(p, q))
+
+
+class Plant:
+    def __init__(self, name, palette):
+        self.name = name
+        self.r = Random(name)
+        self.palette = palette
+        self.vertices, self.indices = [], []
+
+    def point(self, p, rgb, flex=0):
+        self.vertices.append((*p, rgb | (flex << 24)))
+        return len(self.vertices) - 1
+
+    def bough(self, joints, radii, sides=6):
+        # Joined rings make a continuous taper around each elbow.
+        first = len(self.vertices)
+        for i, (p, radius) in enumerate(zip(joints, radii)):
+            a, b = joints[max(0, i-1)], joints[min(len(joints)-1, i+1)]
+            x, y, z = (end-start for start, end in zip(a, b))
+            length = sqrt(x*x+y*y+z*z)
+            x, y, z = x/length, y/length, z/length
+            # Rotate the section normal from vertical onto the branch tangent.
+            for j in range(sides):
+                angle = tau*j/sides
+                s, t = radius*cos(angle), radius*sin(angle)
+                u = x*s+y*t
+                pos = (p[0]+s-u*x/(1.+z), p[1]+t-u*y/(1.+z), p[2]-u)
+                self.point(pos, BARK[j % len(BARK)])
+            if i:
+                start = first+(i-1)*sides
+                for j in range(sides):
+                    a, b = start+j, start+(j+1) % sides
+                    self.indices.extend((a, a+sides, b, b, a+sides, b+sides))
+
+    def blade(self, p, heading, reach, lift, width, tone, palette=None):
+        # A shallow midrib and two folded faces catch different cel bands.
+        colors = palette or self.palette
+        r = self.r
+        low, mid, high = colors[tone-1:tone+2]
+        curl = width*r.uniform(.14, .32)
+        root = self.point(p, low)
+        left = self.point(offset(p, heading, reach*.42, lift*.46, width), mid, 88)
+        ridge = self.point(offset(p, heading, reach*.55, lift*.55+curl), high, 128)
+        tip = self.point(offset(p, heading, reach, lift, width*r.uniform(-.36, .36)), high, 255)
+        right = self.point(offset(p, heading, reach*.53, lift*.44, -width), mid, 94)
+        self.indices.extend((root, left, ridge, ridge, left, tip,
+                             tip, right, ridge, ridge, right, root))
+
+    def spray(self, centre, heading, size, layer):
+        r = self.r
+        # Each painted spray has a shared, shaded interior. Small asymmetric
+        # fans break up the silhouette where adjacent sprays overlap.
+        tone = max(1, min(3, 2+layer+r.choice((-1, 0, 0, 1))))
+        low, mid, high = self.palette[tone-1:tone+2]
+        centre_id = self.point(centre, mid)
+        inner, notches, tips = [], [], []
+        lobes = 11
+        for k in range(lobes):
+            angle = heading+tau*k/lobes
+            slope = (.14*layer-.28)+.23*sin(angle+heading)
+            inner.append(self.point(offset(centre, angle, size*.46, size*(slope*.29+.12)), high, 65))
+            a = angle+.27
+            reach = size*r.uniform(.82, 1.21)
+            notch = offset(centre, angle, size*r.uniform(.54, .78), size*slope*.63)
+            tip = offset(centre, a, reach, reach*(slope+r.uniform(-.32, .14)))
+            notches.append(self.point(notch, mid, 123))
+            tips.append(self.point(tip, low if r.random()<.28 else mid, 245))
+            if k % 3 == 0:
+                self.blade(notch, angle+.41, size*r.uniform(.36, .62),
+                           size*r.uniform(-.34, .23), size*.115, tone)
+        for i, a in enumerate(inner):
+            j = (i+1) % lobes
+            b, left, right, c = inner[j], notches[i], notches[j], tips[i]
+            self.indices.extend((centre_id, b, a, a, b, c, a, c, left, c, b, right))
+
+    def tree(self):
+        r = self.r
+        pink = self.palette == ROSE
+        joints = [(0., 0., -6.), (-4., 6., 70.), (6., -3., 144.),
+                  (1., -9., 208.), (-18., 4., 280.), (-11., 12., 333.), (6., 8., 378.)]
+        radii = (18., 13., 11., 9., 6., 3.9, 1.8)
+        self.bough(joints, radii, 10)
+        for j in range(12):
+            t = j/11.
+            index = min(5, 2+j//3)
+            base = between(joints[index], joints[index+1], (j % 3)/3.)
+            angle = 2.39996*j+r.uniform(-.16, .16)
+            width = (102.+52.*sin(4.3*t))*(1. if pink else .91)
+            elbow = offset(base, angle-.21, width*.5, 56.-32.*t)
+            branch = offset(base, angle, width, 83.-41.*t)
+            self.bough((base, elbow, branch), (6.4-3.1*t, 3.8-1.6*t, 1.6))
+            for k in range(4):
+                a = angle+(k-1.5)*.98
+                fork = between(elbow, branch, (.29, .63, .97, .51)[k])
+                end = offset(fork, a, r.uniform(24., 47.), r.uniform(18., 41.))
+                self.bough((fork, end), (2.2, 1.2), 5)
+                # Offset tiers of darker hanging leaves, broad mid-tones and
+                # sunlit crown tips. Leave windows of sky between the forks.
+                size = r.uniform(32., 51.)*(1.05 if pink else 1.)
+                self.spray(between(fork, end, .37), a, size*.92, -1)
+                self.spray(end, a+.51, size, 0)
+                self.spray(offset(end, a, -4., 8.), a, size*.69, 1)
+
+    def vines(self):
+        for k in range(10):
+            angle = k*2.4
+            centre = (3.*sin(k*.81), 3.*cos(k*.81), -k*9.2)
+            self.blade(centre, angle, 12., -16., 7.4, 1+k % 2)
+            self.blade(centre, angle+1.12, 6., -17., 4.6, 1)
+            self.blade(centre, angle+2.7, 16., -9., 6.4, 2)
+        self.spray((0., 0., 0.), 0., 20., 0)
+        for k in range(6):
+            self.blade((0., 0., 3.), k*tau/6, 11., 9., 5., 2, ROSE)
+
+    def save(self):
+        with (DISTRICT / (self.name+'.street')).open('wb') as stream:
+            stream.write(struct.pack('<II', len(self.vertices), len(self.indices)))
+            for v in self.vertices:
+                stream.write(struct.pack('<fffI', *v))
+            stream.write(struct.pack(f'<{len(self.indices)}I', *self.indices))
+
+
+if __name__ == '__main__':
+    for name, colors in [('Blossom', ROSE), ('Maple', JADE), ('Vines', JADE)]:
+        plant = Plant(name, colors)
+        if name == 'Vines':
+            plant.vines()
+        else:
+            plant.tree()
+        plant.save()

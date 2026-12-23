@@ -1,6 +1,7 @@
 float2 p=Coord.xy;
 float wear=Texture2DSample(Wear,WearSampler,p/465.).r;
-float storm=smoothstep(.34,.87,.5+.5*sin(ClockS*.035+.2));
+// The low storm key is at 7 degrees, the clear midday key at 47.
+float storm=(1.-smoothstep(.2,.5,abs(SunDir.z)))*smoothstep(.34,.87,.5+.5*sin(ClockS*.035+.2));
 float pool=sin(p.x*.017+cos(p.y*.023))+cos(p.y*.013+sin(p.x*.019));
 float rain=storm*(1.-smoothstep(-.6,.75,pool+wear-.55));
 float2 c=p/51.;

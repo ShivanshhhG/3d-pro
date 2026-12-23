@@ -1,6 +1,8 @@
 #include "Harbor.h"
 #include "StreetMesh.h"
-#include "UObject/UnrealType.h"
+#include "ProceduralMeshComponent.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "MetroGrid.h"
 #include "ZoneMap.h"
 #include "Components/TextRenderComponent.h"
@@ -13,7 +15,6 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "DrawDebugHelpers.h"
 #include "Engine/Canvas.h"
 #include "Engine/Texture2D.h"
 #include "ImageUtils.h"
@@ -23,6 +24,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "Engine/PostProcessVolume.h"
+#include "Engine/Scene.h"
 #include "Materials/MaterialInterface.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -38,6 +40,88 @@ const FRotator StreetView(-4,79,0);
 const FVector Beacon(4800,0,1650);
 const FVector Pad(11800,0,600);
 const FVector Target(8800,0,1650);
+constexpr double SeaLevel=-2100.;
+
+// Render-only underwater slopes let the translucent surface see a depth
+// gradient even looking straight down on a vertical quay or a bridge column.
+struct FHarborBed
+{
+    TArray<FVector> Vertices;
+    TArray<int32> Triangles;
+    void Shelf(FVector2D A,FVector2D B,FVector2D C,FVector2D D,double Drop)
+    {
+        const int32 I=Vertices.Num();
+        Vertices.Emplace(A,SeaLevel-1.);
+        Vertices.Emplace(B,SeaLevel-1.);
+        Vertices.Emplace(C,SeaLevel-Drop);
+        Vertices.Emplace(D,SeaLevel-Drop);
+        if (FVector2D::CrossProduct(B-A,C-A)<0.)
+            Triangles.Append({I,I+1,I+2,I,I+2,I+3});
+        else
+            Triangles.Append({I,I+2,I+1,I,I+3,I+2});
+    }
+
+    void Pier(double X,double Y,double W,double D)
+    {
+        const FVector2D Centre(X,Y), Half(W*.5,D*.5);
+        const FVector2D Skirt=Half+FVector2D(460,460);
+        const FVector2D Corners[]={{-1,-1},{1,-1},{1,1},{-1,1}};
+        for (int32 I=0;I<4;++I)
+        {
+            const FVector2D A=Corners[I], B=Corners[(I+1)%4];
+            Shelf(Centre+A*Half,Centre+B*Half,Centre+B*Skirt,Centre+A*Skirt,470.);
+        }
+    }
+
+    void Build(AActor* Host,UMaterialInterface* Sand)
+    {
+        auto* Bed=NewObject<UProceduralMeshComponent>(Host);
+        Bed->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Bed->SetCanEverAffectNavigation(false);
+        Bed->SetCastShadow(false);
+        Bed->RegisterComponent();
+        TArray<FVector> Normals;
+        Normals.Init(FVector::UpVector,Vertices.Num());
+        Bed->CreateMeshSection_LinearColor(0,Vertices,Triangles,Normals,TArray<FVector2D>(),
+            TArray<FLinearColor>(),TArray<FProcMeshTangent>(),false);
+        if (Sand) Bed->SetMaterial(0,Sand);
+    }
+};
+
+bool StormRequested()
+{
+    return FParse::Param(FCommandLine::Get(),TEXT("HarborStorm"));
+}
+
+void GradeDaylight(FPostProcessSettings& Grade)
+{
+    // Fixed exposure keeps an HDR beam or a turn toward the sun from dimming
+    // the unlit cel artwork. Keep Unreal's filmic tone mapper and shoulder.
+    Grade.bOverride_AutoExposureMethod=true;
+    Grade.AutoExposureMethod=AEM_Manual;
+    Grade.bOverride_AutoExposureApplyPhysicalCameraExposure=true;
+    Grade.AutoExposureApplyPhysicalCameraExposure=false;
+    Grade.bOverride_AutoExposureBias=true;
+    Grade.AutoExposureBias=0.f;
+    Grade.bOverride_FilmSlope=true;
+    Grade.FilmSlope=.84f;
+    Grade.bOverride_FilmToe=true;
+    Grade.FilmToe=.48f;
+    Grade.bOverride_FilmShoulder=true;
+    Grade.FilmShoulder=.29f;
+    Grade.bOverride_BloomIntensity=true;
+    Grade.BloomIntensity=.36f;
+    Grade.bOverride_BloomThreshold=true;
+    Grade.BloomThreshold=1.08f;
+    Grade.bOverride_ColorOffsetShadows=true;
+    Grade.ColorOffsetShadows=FVector4(.009,.015,.026,0.);
+    Grade.bOverride_ColorSaturationHighlights=true;
+    Grade.ColorSaturationHighlights=FVector4(1.04,1.01,1.,1.14);
+    Grade.bOverride_ColorGainHighlights=true;
+    Grade.ColorGainHighlights=FVector4(1.035,1.015,.985,1.);
+    Grade.bOverride_MotionBlurAmount=true;
+    Grade.MotionBlurAmount=.13f;
+}
 
 template<class T>
 T* SkyPart(AActor* Host)
@@ -95,27 +179,26 @@ void AHarborPilot::BeginPlay()
     UWorld* World = GetWorld();
     auto* Sky = World->SpawnActor<AActor>();
     SkyPart<USkyAtmosphereComponent>(Sky);
-    if (auto* Storm=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Eclipse.Eclipse")))
-    {
-        auto* Dome=SkyPart<UStaticMeshComponent>(Sky);
-        Dome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Dome->SetCastShadow(false);
-        Dome->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")));
-        Dome->SetWorldScale3D(FVector(14500.));
-        Dome->SetMaterial(0,Storm);
-        StormShell=Dome;
-    }
+    SkyDome=SkyPart<UStaticMeshComponent>(Sky);
+    SkyDome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    SkyDome->SetCastShadow(false);
+    SkyDome->SetReceivesDecals(false);
+    SkyDome->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+    SkyDome->SetWorldLocation(FVector(150000,0,0));
+    SkyDome->SetWorldScale3D(FVector(14500.));
     auto* Sun = SkyPart<UDirectionalLightComponent>(Sky);
-    if (auto* Priority=FindFProperty<FIntProperty>(Sun->GetClass(),TEXT("ForwardShadingPriority")))
-        Priority->SetPropertyValue_InContainer(Sun,1);
+    Sun->SetForwardShadingPriority(1);
     Sun->SetAtmosphereSunLight(true);
+    Sun->SetAtmosphereSunLightIndex(0);
     KeySun=Sun;
     auto* Rim = SkyPart<UDirectionalLightComponent>(Sky);
+    Rim->SetForwardShadingPriority(0);
+    Rim->SetAtmosphereSunLight(false);
     Rim->SetCastShadows(false);
     SkyBounce=Rim;
     Haze=SkyPart<UExponentialHeightFogComponent>(Sky);
     StreetSky=SkyPart<USkyLightComponent>(Sky);
-    SetStreetLight(true);
+    SetStreetLight(StormRequested());
 
     auto* Mesh = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
     auto* CityTint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CityTint.CityTint"));
@@ -163,9 +246,25 @@ void AHarborPilot::BeginPlay()
     };
     const FLinearColor Slate(.065f,.13f,.2f);
     const FLinearColor Mint(.04f,.95f,.72f);
-    auto* Sea=Box({150000,0,-2120},{640000,660000,40},{.018f,.155f,.24f});
+    auto* Sea=Box({150000,0,SeaLevel-20},{640000,660000,40},{.018f,.155f,.24f});
+    Sea->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
+    Sea->GetStaticMeshComponent()->SetCastShadow(false);
+    Sea->GetStaticMeshComponent()->SetTranslucentSortPriority(-1);
     if (auto* Tide=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Tide.Tide")))
         Sea->GetStaticMeshComponent()->SetMaterial(0,Tide);
+    FHarborBed Bed;
+    auto* SandScan=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Dunes.Dunes"));
+    auto* Seafloor=Box({150000,0,SeaLevel-960.},{640000,660000,20},{.05f,.18f,.23f});
+    Seafloor->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Seafloor->GetStaticMeshComponent()->SetCastShadow(false);
+    if (SandScan) Seafloor->GetStaticMeshComponent()->SetMaterial(0,SandScan);
+    Bed.Shelf({5000,-14000},{5000,14000},{5900,14000},{5900,-14000},630.);
+    Bed.Shelf({9000,-14000},{9000,14000},{8100,14000},{8100,-14000},630.);
+    for (double Bank : {ZoneSix::WestBank,ZoneSix::EastBank})
+    {
+        const double Toe=Bank+(Bank==ZoneSix::WestBank?1900.:-1900.);
+        Bed.Shelf({Bank,-ZoneSix::Limit},{Bank,ZoneSix::Limit},{Toe,ZoneSix::Limit},{Toe,-ZoneSix::Limit},840.);
+    }
     // Keep the central street open underneath the flight course.
     Box(Pad-FVector(0,0,60),{2600,2400,120},Slate);
     Box(Pad,{1450,1450,8},Mint);
@@ -245,15 +344,18 @@ void AHarborPilot::BeginPlay()
         }
     }
     // Bridge across the channel, well below the flight path.
-    Box({7000,0,-2052},{4000,960,64},Slate);
+    Box({7000,0,-2036},{4000,960,32},Slate);
     for (int32 K=-6;K<=6;++K)
         Detail(Stone,{7000.+K*300,0,-2019},{164,10,2});
     for (int32 S : {-1,1})
     {
         Box({7000,460.*S,-1965},{4000,24,110},Slate);
         Detail(Brass,{7000,460.*S,-1906},{4000,29,9});
-        for (int32 X : {5600,8400})
-            Box({double(X),460.*S,-1050},{145,145,2030},Slate);
+        for (double X : {5600.,8400.})
+        {
+            Box({X,460.*S,-1545},{145,145,3020},Slate);
+            Bed.Pier(X,460.*S,145,145);
+        }
         for (int32 K=-14; K<=14; ++K)
         {
             const double Height=845.+K*K*5.;
@@ -264,9 +366,10 @@ void AHarborPilot::BeginPlay()
     // West shore. Keep the beach walkable down to the tide line.
     Box({-17700,0,-2090},{17400,28000,140},Slate);
     auto* BeachTop=Box({-27900,0,-2110},{3000,28000,160},{.81f,.53f,.29f});
-    Sea->GetStaticMeshComponent()->SetCollisionResponseToChannel(ECC_Pawn,ECR_Ignore);
-    auto* BeachEdge=Box({-30000,0,-2130},{1200,28000,140},{.63f,.37f,.19f});
-    if (auto* SandScan=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Dunes.Dunes")))
+    auto* BeachEdge=Box({-29996,0,-2135},{1203,28000,140},{.63f,.37f,.19f});
+    BeachEdge->SetActorRotation(FVector(1200.,0.,70.).Rotation());
+    Bed.Shelf({-30600,-14000},{-30600,14000},{-34700,14000},{-34700,-14000},810.);
+    if (SandScan)
         for (auto* Shelf : {BeachTop,BeachEdge}) Shelf->GetStaticMeshComponent()->SetMaterial(0,SandScan);
     auto* Clay=Batch({.36f,.07f,.044f});
     auto* Indigo=Batch({.04f,.08f,.16f});
@@ -371,11 +474,6 @@ void AHarborPilot::BeginPlay()
             Crate->Tags.Add(TEXT("HeatTarget"));
         }
     }
-    for (int32 K=0; K<32; ++K)
-    {
-        const double Angle=K*PI/16.;
-        Detail(Ice,Beacon+FVector(0,680*FMath::Cos(Angle),680*FMath::Sin(Angle)),{45,50,50});
-    }
     // Three adjacent slabs preserve the original harbour channel and coastline.
     auto* GridRoad=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/AvenueRain.AvenueRain"));
     auto* Frontage=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Tenement.Tenement"));
@@ -396,7 +494,8 @@ void AHarborPilot::BeginPlay()
     for (int32 Crossing : ZoneSix::Bridges)
     {
         const double Axis=MetroGrid::Cross(Crossing);
-        AddLand(ZoneSix::WestBank,ZoneSix::EastBank,Axis-1150,Axis+1150);
+        auto* Deck=Box({150000,Axis,-2036},{50000,2300,32},Slate);
+        if (GridRoad) Deck->GetStaticMeshComponent()->SetMaterial(0,GridRoad);
         for(double Side : {-1.,1.})
         {
             const double RailY=Axis+Side*1070;
@@ -404,7 +503,8 @@ void AHarborPilot::BeginPlay()
             Detail(Warm,{150000,RailY,-1850},{50000,20,10});
             for(double Pier : {137500.,162500.})
             {
-                Box({Pier,RailY,1100},{450,385,6500},Slate);
+                Box({Pier,RailY,650},{450,385,7400},Slate);
+                Bed.Pier(Pier,RailY,450,385);
                 Detail(Warm,{Pier,RailY,4390},{467,408,80});
                 for(int32 Wire=-8;Wire<=8;++Wire)
                 {
@@ -415,6 +515,7 @@ void AHarborPilot::BeginPlay()
             }
         }
     }
+    Bed.Build(Sky,SandScan);
     auto* CityBlocks=Batch(FLinearColor::White,Frontage);
     CityBlocks->SetCollisionProfileName(TEXT("BlockAll"));
     CityBlocks->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -430,6 +531,8 @@ void AHarborPilot::BeginPlay()
         auto* Species=Batch(FLinearColor::White,BarkLeaves);
         Species->SetStaticMesh(ReadStreetMesh(FString::Printf(TEXT("Wood%d"),I),BarkLeaves));
         Species->SetCastShadow(true);
+        Species->SetEvaluateWorldPositionOffset(true);
+        Species->SetWorldPositionOffsetDisableDistance(24000);
         Species->SetCullDistances(54000,91000);
         ForestPools[I]=Species;
     }
@@ -524,18 +627,32 @@ void AHarborPilot::SetStreetLight(bool StormEnabled)
 {
     bStorm=StormEnabled;
     if (!KeySun.IsValid() || !Haze.IsValid() || !StreetSky.IsValid() || !SkyBounce.IsValid()) return;
-    if (StormShell.IsValid()) StormShell->SetVisibility(bStorm);
-    // Rake sunlight along the avenues. A cool fill keeps faces readable under the awnings.
-    KeySun->SetWorldRotation(bStorm?FRotator(-7,155,0):FRotator(-46,94,0));
-    KeySun->SetIntensity(bStorm?4.8f:19.f);
-    KeySun->SetLightColor(bStorm?FLinearColor(.58f,1.f,.86f):FLinearColor(1.f,.80f,.59f));
-    SkyBounce->SetWorldRotation(FRotator(-25,-55,0));
-    SkyBounce->SetLightColor(FLinearColor(.49f,.68f,1.f));
-    SkyBounce->SetIntensity(bStorm?2.8f:5.f);
-    Haze->SetFogDensity(bStorm?.045f:.021f);
-    Haze->SetFogInscatteringColor(bStorm?FLinearColor(.038f,.095f,.11f):FLinearColor(.31f,.49f,.77f));
-    Haze->SetStartDistance(4000.f);
-    StreetSky->SetIntensity(bStorm?1.6f:1.15f);
+    bShowRain=false;
+    if (SkyDome.IsValid())
+    {
+        auto* SkyPaint=LoadObject<UMaterialInterface>(nullptr,bStorm?
+            TEXT("/Game/HarborGenerated/Eclipse.Eclipse"):TEXT("/Game/HarborGenerated/DaySky.DaySky"));
+        SkyDome->SetVisibility(SkyPaint!=nullptr);
+        if (SkyPaint) SkyDome->SetMaterial(0,SkyPaint);
+    }
+    // The cloud highlights, painted surfaces and actual shadows share sun 0.
+    KeySun->SetWorldRotation(bStorm?FRotator(-7,155,0):FRotator(-47,-126,0));
+    KeySun->SetIntensity(bStorm?4.8f:9.6f);
+    KeySun->SetLightColor(bStorm?FLinearColor(.58f,1.f,.86f):FLinearColor(1.f,.81f,.55f));
+    KeySun->SetLightSourceAngle(bStorm?.54f:1.65f);
+    SkyBounce->SetWorldRotation(bStorm?FRotator(-25,-55,0):FRotator(-29,54,0));
+    SkyBounce->SetLightColor(bStorm?FLinearColor(.49f,.68f,1.f):FLinearColor(.44f,.74f,1.f));
+    SkyBounce->SetIntensity(bStorm?2.8f:2.1f);
+    Haze->SetFogDensity(bStorm?.045f:.014f);
+    Haze->SetFogHeightFalloff(bStorm?.2f:.115f);
+    Haze->SetFogMaxOpacity(bStorm?1.f:.72f);
+    Haze->SetFogInscatteringColor(bStorm?FLinearColor(.038f,.095f,.11f):FLinearColor(.41f,.76f,.8f));
+    Haze->SetStartDistance(bStorm?4000.f:2600.f);
+    // Beyond the play area the painted horizon already contains its haze.
+    Haze->SetFogCutoffDistance(bStorm?0.f:320000.f);
+    StreetSky->SetLightColor(bStorm?FLinearColor::White:FLinearColor(.81f,.87f,1.f));
+    StreetSky->SetLowerHemisphereColor(bStorm?FLinearColor::Black:FLinearColor(.09f,.12f,.18f));
+    StreetSky->SetIntensity(bStorm?1.6f:.86f);
     StreetSky->RecaptureSky();
 }
 
@@ -571,18 +688,20 @@ void AHarborPilot::Tick(float Dt)
         if (Inspect) Boom->SetRelativeRotation(FRotator(0,180,0));
         else if (!Boom->GetRelativeRotation().IsNearlyZero()) Boom->SetRelativeRotation(FRotator::ZeroRotator);
     }
-    // One storm front every three minutes. Skyline pulses follow the sky shader.
-    const float SkyTime=GetWorld()->GetTimeSeconds();
-    const float Front=.5f+.5f*FMath::Sin(SkyTime*.035f+.2f);
-    bShowRain=Front>.54f;
-    if (Haze.IsValid()) Haze->SetFogDensity(.017f+.025f*Front);
-    if (KeySun.IsValid()) KeySun->SetIntensity(4.8f+Front*11.f*FMath::Pow(FMath::Max(0.f,FMath::Cos(SkyTime*.87f)),45.f));
+    if (bStorm)
+    {
+        const float SkyTime=GetWorld()->GetTimeSeconds();
+        const float Front=.5f+.5f*FMath::Sin(SkyTime*.035f+.2f);
+        bShowRain=Front>.54f;
+        if (Haze.IsValid()) Haze->SetFogDensity(.017f+.025f*Front);
+        if (KeySun.IsValid()) KeySun->SetIntensity(4.8f+Front*11.f*FMath::Pow(FMath::Max(0.f,FMath::Cos(SkyTime*.87f)),45.f));
+    }
     if (RideInput(PC,Dt)) return;
     const bool Toggle = bToggleRequested;
     const bool JumpNow = bJumpRequested;
     const bool ResetNow = bRetryRequested;
     bToggleRequested=bJumpRequested=bRetryRequested=false;
-    if (ResetNow || GetActorLocation().Z < -2100)
+    if (ResetNow || GetActorLocation().Z < SeaLevel)
     {
         ResetPilot();
         return;
@@ -626,14 +745,8 @@ void AHarborPilot::Tick(float Dt)
     PoseSuit(Dt);
 
     const FVector Here = GetActorLocation();
-    if (Stage==0)
-    {
-        DrawDebugCircle(GetWorld(),Beacon,680,48,FColor::Cyan,false,0,0,22,
-            FVector::RightVector,FVector::UpVector,false);
-        if (FVector::Dist(Here,Beacon)<680) Stage=1;
-    }
+    if (Stage==0 && FVector::Dist(Here,Beacon)<GateRadius) Stage=1;
     bContact=false;
-    BurstAge+=Dt;
     if (bHeating)
     {
         FVector Eye;
@@ -662,8 +775,7 @@ void AHarborPilot::Tick(float Dt)
                 HeatTime+=Dt;
                 if (HeatTime>.34f)
                 {
-                    BurstAt=Victim->GetActorLocation();
-                    BurstAge=0;
+                    StartBurst(Victim->GetActorLocation());
                     Victim->Destroy();
                     if (Mission) Stage=2;
                     HeatTime=0;
@@ -883,20 +995,20 @@ void UHarborStartup::OnWorldBeginPlay(UWorld& InWorld)
     if (!bEntryLevel && !InWorld.GetAuthGameMode<AHarborMode>()) return;
 
     // One blendable per world, independent of pawn respawns and camera changes.
-    auto* InkMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/HarborInk.HarborInk"));
-    if (InkMaterial)
+    if (auto* Volume=InWorld.SpawnActor<APostProcessVolume>())
     {
-        if (auto* InkVolume=InWorld.SpawnActor<APostProcessVolume>())
+        Volume->bUnbound=true;
+        Volume->bEnabled=true;
+        Volume->BlendWeight=1.f;
+        if (!StormRequested()) GradeDaylight(Volume->Settings);
+        if (auto* InkMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/HarborInk.HarborInk")))
         {
-            InkVolume->bUnbound=true;
-            InkVolume->bEnabled=true;
-            InkVolume->BlendWeight=1.f;
-            InkVolume->Settings.WeightedBlendables.Array.Emplace(1.f,InkMaterial);
+            auto* Ink=UMaterialInstanceDynamic::Create(InkMaterial,Volume);
+            Ink->SetScalarParameterValue(TEXT("Waterline"),static_cast<float>(SeaLevel));
+            Volume->Settings.WeightedBlendables.Array.Emplace(1.f,Ink);
         }
-    }
-    else
-    {
-        UE_LOG(LogTemp, Warning, TEXT("HarborInk missing. Run Tools/Materials.py to enable outlines."));
+        else
+            UE_LOG(LogTemp, Warning, TEXT("HarborInk missing. Run Tools/Materials.py to enable outlines."));
     }
 
     if (!bEntryLevel) return;

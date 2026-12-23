@@ -4,6 +4,9 @@
 float3 src = SceneRGB.rgb;
 float z = DepthC.r;
 if (!(z > 0.0 && z < 42000.0)) return src;
+// Translucent water leaves opaque depth untouched. Reject the submerged
+// seabed and flared footings, or their silhouettes cut through the foam.
+if (ScenePos.z <= Waterline) return src;
 // Clamped taps repeat the last pixel. Avoid a false edge on that border.
 float2 border = min(ViewFrac.xy,1.0-ViewFrac.xy)*ViewPixels.xy;
 if (min(border.x,border.y) < 1.0) return src;

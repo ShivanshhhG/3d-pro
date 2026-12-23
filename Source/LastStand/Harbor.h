@@ -31,6 +31,12 @@ struct FStreetParticipant
     bool Person=false, Bike=false, Parked=false;
 };
 
+struct FStreetBurst
+{
+    FVector Centre;
+    float Started;
+};
+
 UCLASS()
 class AHarborPilot : public ACharacter
 {
@@ -44,6 +50,7 @@ public:
     FVector Objective() const;
 private:
     friend class AHarborHUD;
+    static constexpr double GateRadius=680.;
     TArray<FStreetParticipant> Crowd;
     TArray<TWeakObjectPtr<USpotLightComponent>> RoadLights;
     int32 Riding=INDEX_NONE, Wallet=100;
@@ -54,9 +61,11 @@ private:
     bool StreetRay(FVector Eye, FVector Direction, float Dt);
     bool RideInput(APlayerController* PC,float Dt);
     TWeakObjectPtr<AActor> Drone;
-    float BankAngle=0, AimBlend=0, HeatTime=0, BurstAge=2;
+    TArray<FStreetBurst> StreetBursts;
+    void StartBurst(const FVector& Centre);
+    float BankAngle=0, AimBlend=0, HeatTime=0;
     bool bHeating=false, bContact=false;
-    FVector BeamEnd=FVector::ZeroVector, BurstAt=FVector::ZeroVector, SurfaceNormal=FVector::UpVector;
+    FVector BeamEnd=FVector::ZeroVector, SurfaceNormal=FVector::UpVector;
     TWeakObjectPtr<AActor> HeatingTarget;
     void ResetPilot();
     void MakeSuit();
@@ -64,6 +73,8 @@ private:
     void BuildLandmarks(AActor* Host);
     void BuildDistrict(AActor* Host);
     void AnimateDistrict(float Dt);
+    void AnimateEffects();
+    TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> EffectParts;
     TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> StreetParts;
     bool bDetailedTraffic=false;
     bool bShowRain=false;
@@ -73,7 +84,7 @@ private:
     TWeakObjectPtr<UDirectionalLightComponent> SkyBounce;
     TWeakObjectPtr<UExponentialHeightFogComponent> Haze;
     TWeakObjectPtr<USkyLightComponent> StreetSky;
-    TWeakObjectPtr<UStaticMeshComponent> StormShell;
+    TWeakObjectPtr<UStaticMeshComponent> SkyDome;
     float StreetClock=0, StreetStep=0;
     void ToggleJets() { bToggleRequested = true; }
     void Retry() { bRetryRequested = true; }

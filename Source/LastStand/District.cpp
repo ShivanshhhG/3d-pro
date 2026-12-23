@@ -1,4 +1,6 @@
 #include "MetroGrid.h"
+#include "Camera/CameraComponent.h"
+#include "Math/RotationMatrix.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Harbor.h"
 #include "StreetMesh.h"
@@ -12,7 +14,44 @@
 
 namespace
 {
-enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, ArmStart=SleeveStart+4, JeansPart=ArmStart+4, ShinPart, ShoePart, BikeStart, RainPart=BikeStart+3, PetalPart, AmberPart, BannerPart, HemPart, CoreFX, FireFX, RimPart, CountParts };
+enum EStreetPart
+{
+    Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack,
+    CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, ArmStart=SleeveStart+4,
+    JeansPart=ArmStart+4, ShinPart, ShoePart, BikeStart, RainPart=BikeStart+3, PetalPart,
+    AmberPart, BannerPart, HemPart, RimPart, WreckStart, WreckCycle=WreckStart+4, CountParts
+};
+enum EHarborEffect { RibbonFX, GateFX, WaveFX, SparkFX, FlameFX, SmokeFX, EffectCount };
+
+// The transforms and opacity values travel together. Reuse the render buffers
+// when the count is unchanged, and publish all per-instance data in one batch.
+struct FEffectBatch
+{
+    TArray<FTransform> Poses;
+    TArray<float> Alpha;
+
+    void Emit(const FQuat& Axes,const FVector& Centre,double Width,double Height,double Strength=1.)
+    {
+        if (Strength<=.001 || Width<.1 || Height<.1) return;
+        Poses.Emplace(Axes,Centre,FVector(Width*.01,Height*.01,1.));
+        Alpha.Add(float(FMath::Min(1.,Strength)));
+    }
+
+    void Flush(UInstancedStaticMeshComponent* Pool) const
+    {
+        if (!Pool) return;
+        if (Pool->GetInstanceCount()!=Poses.Num())
+        {
+            Pool->ClearInstances();
+            if (!Poses.IsEmpty()) Pool->AddInstances(Poses,false,true);
+        }
+        else if (!Poses.IsEmpty())
+            Pool->BatchUpdateInstancesTransforms(0,Poses,true,true,true);
+        for (int32 I=0;I<Alpha.Num();++I)
+            Pool->SetCustomDataValue(I,0,Alpha[I],false);
+    }
+};
+
 constexpr double Streets[]={-3000.,3000.,15000.};
 constexpr double Road=-2020.;
 constexpr int32 Spokes=16;
@@ -54,11 +93,11 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     const FLinearColor Colors[]={
         {.012f,.025f,.04f},{.8f,.83f,.88f},{1.f,.43f,.025f},{.65f,.02f,.03f},{.04f,.16f,.28f},
         {.011f,.014f,.018f},{.65f,.32f,.18f},{.14f,.24f,.35f},{4.f,3.6f,2.4f},{3.f,.015f,.006f},
-        {.31f,.49f,.55f},{.016f,.012f,.03f},{.04f,2.2f,1.1f}};
+        {.31f,.49f,.55f},{.016f,.012f,.03f}};
     static_assert(UE_ARRAY_COUNT(Colors)==CarStart);
     for(int32 I=0;I<CarStart;++I)
         StreetParts.Emplace(Pool(I==Rubber?Tube:(I==Skin||I==Coat||I==ShellBlack?Ball:Cube),
-            Colors[I],I==Pearl||I==Tail||I==Pulse?Lamp:Alloy));
+            Colors[I],I==Pearl||I==Tail?Lamp:Alloy));
     auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CrowdPaint.CrowdPaint"));
     auto* Lacquer=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Lacquer.Lacquer"));
     TArray<UStaticMesh*> Models;
@@ -83,10 +122,42 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     StreetParts.Emplace(Pool(Ball,{3.1f,1.17f,.34f},Lamp));
     StreetParts.Emplace(Pool(Cube,{.015f,.26f,.32f},nullptr));
     StreetParts.Emplace(Pool(Cube,{.96f,.58f,.13f},Alloy));
-    StreetParts.Emplace(Pool(Ball,{16.f,7.f,2.f},Lamp));
-    StreetParts.Emplace(Pool(Ball,{9.f,.48f,.03f},Lamp));
     auto* RimMesh=ReadStreetMesh(TEXT("RoadWheel"),Paint);
     StreetParts.Emplace(Pool(RimMesh?RimMesh:Tube,FLinearColor::White,RimMesh?Paint:Alloy));
+    // Keep the original body silhouette in the blast instead of switching
+    // to a solid box. The fallen bike uses the frame without its rider.
+    const FLinearColor Scorched(.046f,.036f,.049f);
+    for (int32 I=0;I<4;++I)
+        StreetParts.Emplace(Pool(Models[I],Scorched,Alloy));
+    StreetParts.Emplace(Pool(ReadStreetMesh(TEXT("CycleFrame"),Paint),Scorched,Alloy));
+    check(StreetParts.Num()==CountParts);
+    const TCHAR* EffectNames[]={TEXT("HeatRibbon"),TEXT("EnergyGate"),TEXT("Shockwave"),
+        TEXT("StarSpark"),TEXT("EmberFlame"),TEXT("SmokePlume")};
+    static_assert(UE_ARRAY_COUNT(EffectNames)==EffectCount);
+    auto* Quad=MakeEffectQuad(Lamp);
+    for (const TCHAR* EffectName : EffectNames)
+    {
+        const FString Asset=FString::Printf(TEXT("/Game/HarborGenerated/%s.%s"),EffectName,EffectName);
+        auto* Shader=LoadObject<UMaterialInterface>(nullptr,*Asset);
+        if (!Shader)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Missing %s. Rebuild the harbor materials."),*Asset);
+            EffectParts.AddDefaulted();
+            continue;
+        }
+        auto* Sprites=NewObject<UInstancedStaticMeshComponent>(Host);
+        Sprites->SetMobility(EComponentMobility::Movable);
+        Sprites->SetStaticMesh(Quad);
+        Sprites->SetMaterial(0,Shader);
+        Sprites->SetNumCustomDataFloats(1);
+        Sprites->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Sprites->SetCanEverAffectNavigation(false);
+        Sprites->SetCastShadow(false);
+        Sprites->SetReceivesDecals(false);
+        Sprites->SetTranslucentSortPriority(EffectParts.Num()==SmokeFX ? 0 : 1);
+        Sprites->RegisterComponent();
+        EffectParts.Emplace(Sprites);
+    }
     for (int32 I=0;I<6;++I)
     {
         auto* BeamLamp=NewObject<USpotLightComponent>(Host);
@@ -148,19 +219,42 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     UInstancedStaticMeshComponent* Cloth[]={
         Pool(Cube,{.76f,.05f,.075f},nullptr),Pool(Cube,{.018f,.43f,.32f},nullptr),
         Pool(Cube,{.9f,.31f,.024f},nullptr),Pool(Cube,{.29f,.085f,.62f},nullptr)};
-    auto* TreeA=ReadStreetMesh(TEXT("Blossom"),Paint);
-    auto* TreeB=ReadStreetMesh(TEXT("Maple"),Paint);
-    auto* Pink=Pool(TreeA?TreeA:Ball,{.98f,.28f,.49f},nullptr);
-    auto* Green=Pool(TreeB?TreeB:Ball,{.19f,.56f,.29f},nullptr);
     auto* Leaves=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/MarketLeaves.MarketLeaves"));
-    if (TreeA) Pink->SetMaterial(0,Leaves?Leaves:Paint);
-    if (TreeB) Green->SetMaterial(0,Leaves?Leaves:Paint);
+    auto Foliage=[&](const TCHAR* SpeciesName,int32 EndDistance)
+    {
+        auto* Finish=Leaves?Leaves:Paint;
+        auto* CrownMesh=ReadStreetMesh(SpeciesName,Finish);
+        if (!CrownMesh) UE_LOG(LogTemp, Warning, TEXT("Missing street foliage %s"),SpeciesName);
+        auto* Plants=Pool(CrownMesh,FLinearColor::White,Finish);
+        Plants->SetEvaluateWorldPositionOffset(true);
+        Plants->SetWorldPositionOffsetDisableDistance(18000);
+        Plants->SetCullDistances(EndDistance*3/4,EndDistance);
+        return Plants;
+    };
+    auto* Pink=Foliage(TEXT("Blossom"),42000);
+    auto* Green=Foliage(TEXT("Maple"),42000);
+    auto* Vines=Foliage(TEXT("Vines"),19000);
+    // Short flowering trees along the two winding approaches sit below
+    // the taller woodland canopy. Keep the crossing and both verges clear.
+    FRandomStream Grove(9142);
+    for (int32 PathIndex=0;PathIndex<2;++PathIndex)
+    for (double Side : {-1.,1.})
+    for (double U=1200.;U<GrandPark::Span-1200.;U+=Grove.FRandRange(980.f,2080.f))
+    {
+        const double Offset=Side*Grove.FRandRange(810.f,985.f);
+        const double X=PathIndex?GrandPark::Left+U:GrandPark::AlongX(GrandPark::South+U)+Offset;
+        const double Y=PathIndex?GrandPark::AlongY(X)+Offset:GrandPark::South+U;
+        if (FMath::Abs(X-GrandPark::AlongX(Y))<800. || FMath::Abs(Y-GrandPark::AlongY(X))<800.) continue;
+        auto* Trees=Grove.FRand()<.28f?Pink:Green;
+        const double HeightScale=Grove.FRandRange(.71f,1.42f);
+        const double Spread=HeightScale*Grove.FRandRange(.78f,1.04f);
+        if (Trees->GetStaticMesh())
+            Trees->AddInstance(FTransform(FRotator(0,Grove.FRandRange(-180.f,180.f),0),
+                FVector(X,Y,Road+GrandPark::Height(X,Y)-8.),FVector(Spread,Spread,HeightScale)),true);
+    }
     auto* Pavestone=Pool(Cube,{.52f,.49f,.44f},nullptr);
     if (auto* Stone=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/HarborRain.HarborRain")))
         Pavestone->SetMaterial(0,Stone);
-    auto* Ivy=Pool(Ball,{.035f,.26f,.135f},nullptr);
-    auto* Lime=Pool(Ball,{.29f,.62f,.115f},nullptr);
-    auto* Flowers=Pool(Ball,{1.f,.22f,.37f},nullptr);
     FRandomStream Garden(441);
     for(double X : Streets)
     {
@@ -194,14 +288,10 @@ void AHarborPilot::BuildDistrict(AActor* Host)
                 Add(Edge,P+FVector(0,0,42),{82,148,3});
                 const bool IsPink=(J%3!=0);
                 const double Scale=Garden.FRandRange(.85f,1.16f);
-                if (IsPink?TreeA:TreeB)
-                    (IsPink?Pink:Green)->AddInstance(FTransform(FRotator(0,Garden.FRandRange(-180,180),0),
+                auto* Trees=IsPink?Pink:Green;
+                if (Trees->GetStaticMesh())
+                    Trees->AddInstance(FTransform(FRotator(0,Garden.FRandRange(-180,180),0),
                         P+FVector(0,0,41),FVector(Scale)),true);
-                else
-                {
-                    Add(Cedar,P+FVector(0,0,141),{22,22,211});
-                    Add(IsPink?Pink:Green,P+FVector(0,0,305),{290,298,240});
-                }
                 // Slatted bench facing the street in the pocket between buildings.
                 const FVector Seat=P+FVector(S*57,300,0);
                 for(int32 Rail=0;Rail<4;++Rail)
@@ -278,9 +368,9 @@ void AHarborPilot::BuildDistrict(AActor* Host)
             {
                 const double Y=End*369+Sprig*27.;
                 const double Drop=Garden.FRandRange(24.f,112.f);
-                Add(Ivy,Wall+FVector(-S*163,Y,505-Drop*.5),{39,39,Drop});
-                Add(Lime,Wall+FVector(-S*148,Y,503),{51,43,39});
-                Add(Flowers,Wall+FVector(-S*171,Y,514+Garden.FRandRange(-9.f,9.f)),{19,21,17});
+                if (Vines->GetStaticMesh())
+                    Vines->AddInstance(FTransform(FRotator(0,Garden.FRandRange(-180.f,180.f),0),
+                        Wall+FVector(-S*163,Y,494),FVector(1.,1.,Drop*.01)),true);
             }
         }
         Trim(BrassTrim,149,551,412,{200,8,9});
@@ -370,6 +460,9 @@ void AHarborPilot::AnimateDistrict(float Dt)
 {
     StreetClock+=Dt;
     StreetStep+=Dt;
+    // Flight and firing track the camera every frame, including between
+    // the less frequent traffic simulation updates.
+    AnimateEffects();
     if (StreetParts.Num()!=CountParts || StreetStep<.016f) return;
     const double Elapsed=StreetStep;
     StreetStep=0;
@@ -473,20 +566,35 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 Frames[Type].Emplace(Heading*FRotator(0,0,Tilt).Quaternion(),
                     P+Heading.RotateVector(FVector(Across,Along,Up)),Size*.01);
             };
-            if (Vehicle.Life<80 && (Vehicle.Life>0 || T-Vehicle.FellAt<5.))
+            const double Axles[]={147,140,146,161};
+            const double Radius=BodyType==0?37.:33.;
+            auto Wheels=[&](const FQuat& Rotation,const FVector& Centre)
             {
-                for(int32 Puff=0;Puff<6;++Puff)
+                const auto Spin=Rotation*FQuat(FVector::ForwardVector,-Travel/Radius);
+                for (double Side : {-1.,1.})
+                for (double Axle : {-1.,1.})
                 {
-                    const double Smoke=FMath::Fmod(T*1.35+Puff/6.,1.);
-                    Place(ShellBlack,Smoke*36,Vehicle.Half.Y*.7,65+Smoke*225,FVector(32+Smoke*86));
-                    if (Vehicle.Life<35)
-                        Place(FireFX,Puff*12-30,Vehicle.Half.Y*.5,85,{28,42,95+42*FMath::Sin(T*23+Puff)});
+                    const FVector Hub=Centre+Rotation.RotateVector(FVector(Side*83,Axle*Axles[BodyType],Radius));
+                    Frames[RimPart].Emplace(Spin,Hub,FVector(1.,Radius/33.,Radius/33.));
                 }
-            }
+            };
             if (Vehicle.Life<=0)
             {
-                if (T-Vehicle.FellAt<12.)
-                    Place(Asphalt,0,0,38,{Vehicle.Half.X*1.9,Vehicle.Half.Y*1.85,68},8);
+                const double Age=T-Vehicle.FellAt;
+                const int32 Remnant=Bike?WreckCycle:WreckStart+BodyType;
+                if (Age>=12. || !StreetParts[Remnant]->GetStaticMesh()) continue;
+                // A short ballistic kick, then settle on the road normal.
+                const double Lift=FMath::Max(0.,Age*(286.-490.*Age));
+                const double Fall=FMath::Min(1.,Age/.56);
+                // At rest the bike's mirror and engine guard touch the road.
+                // The car settles onto its suspension with all tyres planted.
+                const double Roll=(Bike?1.373:.052)*Fall*Fall;
+                const FQuat Tilted=Heading*FQuat(FVector::RightVector,Roll);
+                const double Rise=(Bike?12.8:83.)*FMath::Sin(Roll);
+                const FVector Landing=P+Heading.RotateVector(FVector(0,0,Lift));
+                const FVector Base=Landing+Heading.RotateVector(FVector(0,0,Rise));
+                Frames[Remnant].Emplace(Tilted,Base,FVector(1.,1.,Bike?1.:1.-.25*Fall));
+                if (!Bike) Wheels(Heading,Landing);
                 continue;
             }
             const int32 Paint=Ivory+J%4;
@@ -519,19 +627,12 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 if (bDetailedTraffic)
                 {
                     const double LampZ[]={81,65,51,77};
-                    const double Axles[]={147,140,146,161};
-                    const double Radius=BodyType==0?37.:33.;
                     Frames[CarStart+BodyType].Emplace(Heading,P,FVector(1.));
+                    Wheels(Heading,P);
                     for (double S : {-1.,1.})
                     {
                         Place(Pearl,S*63,Nose[BodyType]+1,LampZ[BodyType],{34,3,3});
                         Place(Tail,S*57,-Nose[BodyType]-1,LampZ[BodyType],{46,3,4});
-                        for (double Axle : {-1.,1.})
-                        {
-                            const FVector Hub=P+Heading.RotateVector(FVector(S*83,Axle*Axles[BodyType],Radius));
-                            Frames[RimPart].Emplace(Heading*FQuat(FVector::ForwardVector,-Travel/Radius),
-                                Hub,FVector(1.,Radius/33.,Radius/33.));
-                        }
                     }
                     continue;
                 }
@@ -713,47 +814,6 @@ void AHarborPilot::AnimateDistrict(float Dt)
             Frames[RainPart].Add(Segment(Drop,Drop+FVector(-3,-1.35,29),.65));
         }
     }
-    // Thin hot core and flickering filaments around the firing axis.
-    if (bHeating && Palms[1])
-    {
-        const FVector Origin=Palms[1]->GetComponentLocation();
-        Frames[CoreFX].Add(Segment(Origin,BeamEnd,4.5));
-        for(double Side : {-1.,1.})
-        {
-            const FVector Offset=GetActorRightVector()*Side*(3.5+.7*FMath::Sin(T*71));
-            Frames[FireFX].Add(Segment(Origin+Offset,BeamEnd+Offset,2.6));
-        }
-        if (bContact)
-        {
-            Frames[CoreFX].Emplace(FQuat::Identity,BeamEnd,FVector(.23+HeatTime));
-            for(int32 K=0;K<22;++K)
-            {
-                const double Age=FMath::Fmod(T+K*.113,.28);
-                const FVector Speed=SurfaceNormal*315.+FVector(175*FMath::Cos(K*4.),170*FMath::Sin(K*3.),245*FMath::Sin(K*7.));
-                const FVector Tip=BeamEnd+Speed*Age-FVector(0,0,490*Age*Age);
-                Frames[FireFX].Add(Segment(Tip,Tip+Speed*.032,2.3));
-            }
-        }
-    }
-    if (BurstAge<1.)
-    {
-        const double A=BurstAge;
-        if (A<.26) Frames[FireFX].Emplace(FQuat::Identity,BurstAt,FVector(3.*(1.-A/.26)));
-        for(int32 K=0;K<48;++K)
-        {
-            const FVector VelocityFX(320*FMath::Cos(K*2.4),310*FMath::Sin(K*2.4),170.+35*(K%13));
-            const FVector Piece=BurstAt+VelocityFX*A-FVector(0,0,490*A*A);
-            Frames[K%3?Asphalt:FireFX].Emplace(FRotator(A*480,K*71+A*310,0),Piece,FVector(.32,.16,.24)*(1.-A));
-        }
-    }
-    if (GetCharacterMovement()->IsFlying())
-    for(auto* Boot : Boots)
-    {
-        const FVector Tip=Boot->GetComponentLocation()-Boot->GetUpVector()*8.;
-        const FVector Trail=-Boot->GetUpVector()*(49+73*Lean+6*FMath::Cos(T*62));
-        Frames[Pulse].Add(Segment(Tip,Tip+Trail,9));
-        Frames[Pearl].Add(Segment(Tip,Tip+Trail*.61,10));
-    }
     for(int32 I=0; I<CountParts; ++I)
     {
         auto* Pool=StreetParts[I].Get();
@@ -770,4 +830,127 @@ void AHarborPilot::AnimateDistrict(float Dt)
         }
         else Pool->BatchUpdateInstancesTransforms(0,Frames[I],true,true,true);
     }
+}
+
+void AHarborPilot::StartBurst(const FVector& Centre)
+{
+    // A pile-up can detonate several vehicles on one frame. Bound the cost
+    // without overwriting every preceding explosion with the final one.
+    if (StreetBursts.Num()>=12) StreetBursts.RemoveAt(0);
+    StreetBursts.Add(FStreetBurst{Centre,StreetClock});
+}
+
+void AHarborPilot::AnimateEffects()
+{
+    const auto* Lens=FindComponentByClass<UCameraComponent>();
+    if (!Lens || EffectParts.Num()!=EffectCount) return;
+    const FVector Eye=Lens->GetComponentLocation();
+    const FQuat Face=FRotationMatrix::MakeFromXY(Lens->GetRightVector(),Lens->GetUpVector()).ToQuat();
+    const double T=StreetClock;
+    FEffectBatch FX[EffectCount];
+    auto Star=[&](const FVector& At,double Size,double Angle,double Strength)
+    {
+        FX[SparkFX].Emit(Face*FQuat(FVector::UpVector,Angle),At,Size,Size,Strength);
+    };
+    auto Ribbon=[&](const FVector& A,const FVector& B,double Width,double Strength)
+    {
+        const FVector Span=B-A;
+        const double LengthCm=Span.Size();
+        if (LengthCm<.1) return;
+        const FQuat Axes=FRotationMatrix::MakeFromXZ(Span,Eye-A).ToQuat();
+        FX[RibbonFX].Emit(Axes,(A+B)*.5,LengthCm,Width,Strength);
+    };
+
+    if (Stage==0)
+    {
+        // Rotate the markers in a fixed YZ plane. The luminous rim and
+        // mission trigger use the same radius.
+        const double Diameter=GateRadius*2./.78;
+        const FQuat GateAxes=FRotationMatrix::MakeFromXY(FVector::RightVector,FVector::UpVector).ToQuat();
+        FX[GateFX].Emit(GateAxes,Objective(),Diameter,Diameter);
+    }
+    if (bHeating && Palms[1])
+    {
+        const FVector Origin=Palms[1]->GetComponentLocation();
+        Ribbon(Origin,BeamEnd,54.,1.);
+        Star(Origin,43.+5.*FMath::Sin(T*26.),T*3.,.92);
+        if (bContact)
+        {
+            const FVector HitCentre=BeamEnd+SurfaceNormal*4.;
+            Star(HitCentre,72.+HeatTime*110.,T*5.,1.);
+            const FQuat FaceHit=FQuat::FindBetweenNormals(FVector::UpVector,SurfaceNormal);
+            const double Phase=FMath::Fmod(T*3.6,1.);
+            FX[WaveFX].Emit(FaceHit,HitCentre,24.+116.*Phase,24.+116.*Phase,1.-Phase);
+            for (int32 K=0;K<18;++K)
+            {
+                const double Age=FMath::Fmod(T+K*.113,.31);
+                const double Speed=140.+31.*(K%6);
+                const FVector Spray=FaceHit.RotateVector(FVector(Speed*FMath::Cos(K*2.4),
+                    Speed*FMath::Sin(K*2.4),110.+27.*(K%5)));
+                const FVector At=HitCentre+Spray*Age-FVector(0,0,490.*Age*Age);
+                Star(At,12.+4.*(K%4),T*6.+K,1.-Age/.31);
+            }
+        }
+    }
+    if (GetCharacterMovement()->IsFlying() && Riding==INDEX_NONE)
+    for (auto* Boot : Boots)
+    {
+        if (!Boot) continue;
+        const FVector Nozzle=Boot->GetComponentLocation()-Boot->GetUpVector()*8.;
+        const FVector Exhaust=-Boot->GetUpVector()*(49.+73.*Lean+6.*FMath::Cos(T*52.));
+        Ribbon(Nozzle,Nozzle+Exhaust,36.,.8);
+        Star(Nozzle,31.,T*4.,.84);
+    }
+
+    StreetBursts.RemoveAll([T](const FStreetBurst& Event){return T-Event.Started>=1.12;});
+    for (const auto& Event : StreetBursts)
+    {
+        const double Age=T-Event.Started;
+        const FVector& Centre=Event.Centre;
+        const double Flash=FMath::Max(0.,1.-Age/.31);
+        Star(Centre,460.*Flash,Age*3.,Flash);
+        // One low pressure wave and a delayed, camera-facing ring remain
+        // legible both at street height and when seen from the air.
+        for (int32 I=0;I<2;++I)
+        {
+            const double Phase=(Age-I*.082)/(I?.58:.74);
+            if (Phase<0. || Phase>=1.) continue;
+            const double Width=(I?770.:1270.)*(1.-FMath::Square(1.-Phase))+18.;
+            FX[WaveFX].Emit(I?Face:FQuat::Identity,Centre,Width,Width,1.-Phase*Phase);
+        }
+        for (int32 K=0;K<42;++K)
+        {
+            const double Life=.54+.055*(K%11);
+            if (Age>=Life) continue;
+            const double Angle=K*2.39996+Event.Started;
+            const double Speed=150.+51.*(K%8);
+            const FVector VelocityFX(Speed*FMath::Cos(Angle),Speed*FMath::Sin(Angle),144.+47.*(K%12));
+            const FVector At=Centre+VelocityFX*Age-FVector(0,0,490.*Age*Age);
+            const double Fade=1.-Age/Life;
+            Star(At,(20.+6.*(K%5))*(.38+.62*Fade),Angle+Age*4.,Fade);
+        }
+    }
+
+    for (const auto& Unit : Crowd)
+    {
+        if (Unit.Person || Unit.Life>=80 || (Unit.Life<=0 && T-Unit.FellAt>=5.) ||
+            FVector::DistSquared(Eye,Unit.Ground)>20000.*20000.) continue;
+        const FVector Hood=Unit.Ground+FRotator(0,Unit.Yaw,0).RotateVector(
+            FVector(0,Unit.Half.Y*.52,Unit.Bike?65.:Unit.Half.Z));
+        const double Strength=Unit.Life>0?1.:FMath::Clamp(5.-(T-Unit.FellAt),0.,1.);
+        for (int32 K=0;K<4;++K)
+        {
+            const double Smoke=FMath::Fmod(T*.76+K*.25,1.);
+            const FVector Plume=Hood+FVector(66.*Smoke,14.*FMath::Sin(K+T),68.+Smoke*219.);
+            const double Size=72.+Smoke*122.;
+            FX[SmokeFX].Emit(Face,Plume,Size,Size,Strength*FMath::Sin(PI*Smoke)*.59);
+            if (Unit.Life<35)
+            {
+                const double Height=124.+41.*FMath::Sin(T*9.+K*2.);
+                FX[FlameFX].Emit(Face,Hood+FVector(21.*K-32.,14.*FMath::Cos(K*3.),Height*.46),
+                    64.+K*13.,Height,Strength*.85);
+            }
+        }
+    }
+    for (int32 I=0;I<EffectCount;++I) FX[I].Flush(EffectParts[I].Get());
 }

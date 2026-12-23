@@ -86,6 +86,7 @@ def check_ink(ctx):
     offsets = ('NW', 'N', 'NE', 'W', 'C', 'E', 'SW', 'S', 'SE')
     inputs = ['float3 SceneRGB=tex0.Load(ij).rgb;', 'uint w,h; tex1.GetDimensions(w,h);']
     inputs.append('float2 ViewPixels=float2(w,h), ViewFrac=pos.xy/ViewPixels;')
+    inputs.append('float3 ScenePos=float3(0,0,tex0.Load(ij).a); float Waterline=-2100.;')
     for i, direction in enumerate(offsets):
         offset = f'int2({i%3-1},{i//3-1})'
         inputs.append(f'float Depth{direction}=tex1.Load(int3(clamp(ij.xy+{offset},'
@@ -110,6 +111,12 @@ def check_ink(ctx):
                        edged.transpose(1, 0, 2))
     assert (edged[1:-1, 19] < rgb[1:-1, 19]).all()
     assert edged[4, 19, 0] > edged[4, 19, 2] and edged[20, 19, 2] > edged[20, 19, 0]
+    # A column continues underwater. Ink stops where its base meets the sea.
+    xyz_height = np.full_like(depth, -2099.)
+    xyz_height[16:] = -2101.
+    pier = ink(np.concatenate((rgb, xyz_height), axis=2), depth)
+    assert np.array_equal(pier[:16], edged[:16])
+    assert np.array_equal(pier[16:], rgb[16:])
     for sky in (0., 725000., 1.e8):
         loss = []
         for distance in (300., 5500., 15000., 28000., 42000., 90000.):

@@ -22,7 +22,7 @@ def oval(x,y,z,a,b,c,col,n=12,p=1):
     loft([(x,y,z+c*sin(t),a*cos(t),b*cos(t)) for t in np.linspace(-1.48,1.48,8)],col,n,power=p)
 def bar(x,y,z,a,b,c,col):
     loft([(x,y,z-c,a,b),(x,y,z+c,a,b)],col,12,power=.12)
-def save(name):
+def save(name, *, keep_faces=False):
     v={}
     idx=[]
     for a,b,c,col in faces:
@@ -33,7 +33,8 @@ def save(name):
         file.write(struct.pack('<II',len(v),len(idx)))
         for x,y,z,col in v:file.write(struct.pack('<fffI',x,y,z,col))
         file.write(np.array(idx,'<u4').tobytes())
-    faces.clear()
+    if not keep_faces:
+        faces.clear()
 
 black=0x131822
 chrome=0xa3b5c1

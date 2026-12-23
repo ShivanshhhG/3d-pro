@@ -1,0 +1,13 @@
+// A thin hot front, a blue wake and short broken arcs of ejected plasma.
+float2 p = FXUV.xy*2.-1.;
+float radius = length(p);
+float theta = atan2(p.y,p.x+1.e-7);
+float wave = sin(7.*theta+Seconds*5.)+.46*sin(17.*theta-Seconds*9.);
+float front = radius-.804+.012*wave;
+float aa = clamp(fwidth(radius)*.45,.003,.042);
+float lip = 1.-smoothstep(.006-aa,.017+aa,abs(front));
+float wake = exp(-12.*abs(front+.029))*(1.-smoothstep(-.02,.02,front));
+float arcs = smoothstep(-.08,.47,wave)*(1.-smoothstep(.006,.022+aa,abs(front+.12)));
+float3 rgb = float3(4.5,2.24,.68)*lip + float3(1.52,.28,.043)*exp(-27.*abs(front));
+rgb += float3(.09,1.12,1.85)*(arcs+.75*wake);
+return rgb*smoothstep(.18,.51,radius)*(1.-smoothstep(.89,.99,radius));

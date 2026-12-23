@@ -13,4 +13,4 @@ if [[ "${1:-}" == "--choose-map" || ! -s Saved/Maps/Zone6.original ]]; then
         mv Saved/Maps/Zone6.tmp Saved/Maps/Zone6.original
     fi
 fi
-bash StartMac.command --play
+bash StartMac.command --play "${1:-}"

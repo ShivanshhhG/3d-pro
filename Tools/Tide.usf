@@ -1,14 +1,37 @@
-// Wind waves crossing a slower swell, with broken moonlight and a tidal fringe.
-float2 p = WaterPos.xy * .01;
+// Unreal supplies both depths in cm. Project the sightline thickness onto
+// the vertical so the shallows stay turquoise when viewed across the beach.
+float3 eye = normalize(EyeRay.xyz);
+float slope = saturate(abs(eye.z));
+float depthCm = max(0.,OpaqueZ-WaterZ)*max(.015,slope);
+float2 p = WaterPos.xy*.01;
 float t = Seconds;
-float swell = sin(p.x*1.4+p.y*.6-t*1.14);
-float chop = sin(p.y*4.7+p.x*1.5+swell*1.8+t*2.3);
-float ripple = sin(p.y*11.5-p.x*2.+chop+t*3.);
-float h = .48*swell+.35*chop+.17*ripple;
-float grazing = pow(saturate(1.-abs(EyeRay.z)),3.);
-float3 color = lerp(float3(.008,.042,.11),float3(.016,.31,.37),.49+.44*h);
-float glint = smoothstep(.65,.96,h)*(.2+grazing);
-float surf = abs(p.x+306.+.95*sin(t+p.y*.28)+h);
-float beach = (1.-smoothstep(.2,1.8,surf))*step(abs(p.y),140.);
-float channel = saturate(1.-abs(abs(p.x-70.)-20.)*.75)*step(abs(p.y),140.);
-return color+float3(.14,.25,.35)*grazing+float3(.58,.86,.91)*(glint+(beach+channel)*(.42+.38*chop));
+float footprint = length(fwidth(p));
+float detail = 1.-smoothstep(.12,.84,footprint);
+float swell = sin(dot(p,float2(.77,.43))-t*1.12);
+float chop = sin(p.y*2.76+p.x*.66+swell*1.63+t*1.74);
+float ripple = sin(p.y*7.95-p.x*1.54+chop*1.95-t*2.58);
+float wave = .54*swell+.29*chop+.17*ripple*detail;
+float coast = 1.-smoothstep(36.,294.,depthCm);
+float shelf = 1.-smoothstep(218.,764.,depthCm);
+float day = smoothstep(.22,.53,abs(SunDir.z));
+float3 sea = lerp(float3(.009,.082,.25),float3(.014,.31,.54),shelf);
+sea = lerp(sea,float3(.035,.78,.72),coast);
+float bands = smoothstep(.09,.16,wave)+.74*smoothstep(.55,.64,wave);
+sea += float3(.022,.061,.071)*(bands-.37)*detail;
+float grazing = pow(1.-slope,3.);
+sea = lerp(sea,float3(.35,.72,.95),.68*grazing);
+sea *= lerp(float3(.23,.41,.54),float3(1.,1.,1.),day);
+
+// Keep the bright contact line, then peel off a thinner broken wavelet.
+// Displace in depth space, so every submerged object can generate surf.
+float lip = depthCm-(9.0+4.6*wave+2.6*chop);
+float foamAA = clamp(.46*fwidth(depthCm),.85,4.);
+float froth = 1.-smoothstep(-foamAA,1.6+foamAA,lip);
+float breakAt = 23.+9.*sin(t*1.57+swell+.29*chop)+5.*wave;
+float lace = 1.-smoothstep(1.,2.4+foamAA,abs(depthCm-breakAt));
+froth = max(froth,lace*smoothstep(-.56,-.01,chop+.47*ripple));
+float3 foam = lerp(float3(.55,.97,1.28),float3(1.8,2.07,2.05),day);
+sea = lerp(sea,foam,froth);
+float glint = smoothstep(.73,.86,wave)*smoothstep(.20,.79,ripple)*detail;
+float reflection = saturate(dot(reflect(-eye,float3(0.,0.,1.)),SunDir.xyz));
+return sea+float3(1.,.94,.68)*glint*(.67+3.8*pow(reflection,19.))*(.36+.64*day);

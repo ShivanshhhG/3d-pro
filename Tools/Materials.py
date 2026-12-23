@@ -13,8 +13,7 @@ def material(name, *, refresh=False):
     if assets.does_asset_exist(path):
         if not refresh:
             return None
-        # Rebuild only the five generated style graphs, retaining asset
-        # references and the runtime Color parameter used by the suit/city.
+        # Rebuild changed graphs in place, retaining existing asset references.
         result = assets.load_asset(path)
         if not isinstance(result, u.Material):
             raise RuntimeError('Expected a generated material at ' + path)
@@ -66,7 +65,7 @@ def expression(code, sources, output_type, x, y):
 
 
 def custom(prop, code, sources, y):
-    kind = (u.CustomMaterialOutputType.CMOT_FLOAT1 if prop in ('ROUGHNESS', 'OPACITY_MASK')
+    kind = (u.CustomMaterialOutputType.CMOT_FLOAT1 if prop in ('ROUGHNESS', 'OPACITY', 'OPACITY_MASK')
             else u.CustomMaterialOutputType.CMOT_FLOAT3)
     output(expression(code, sources, kind, -380, y), prop)
 
@@ -85,29 +84,56 @@ def scalar(name, value, y):
     return parameter
 
 
+def sunlight(x, y):
+    sun = node(u.MaterialExpressionSkyAtmosphereLightDirection, x, y)
+    sun.set_editor_property('light_index', 0)
+    return sun
+
+
+def shader(name):
+    return Path(__file__).with_name(name + '.usf').read_text()
+
+
+def canopy_wind():
+    # StreetMesh puts trunk stiffness and tip flutter in UV1, separate from
+    # the cutout atlas in UV0. No per-frame CPU edits to tree transforms.
+    weights = node(u.MaterialExpressionTextureCoordinate, -980, 1100)
+    weights.set_editor_property('coordinate_index', 1)
+    rest = node(u.MaterialExpressionWorldPosition, -980, 1280)
+    rest.set_editor_property('world_position_shader_offset',
+                             u.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+    mat.set_editor_property('max_world_position_offset_displacement', 12.0)
+    custom('WORLD_POSITION_OFFSET', shader('CanopyWind'), {
+        'BranchUV': weights,
+        'TreePos': rest,
+        'Seconds': node(u.MaterialExpressionTime, -980, 1460),
+    }, 890)
+
+
 # A single painted lighting model. Emit the final bands directly so PBR
 # lighting cannot smooth them back out or crush their cool shadow colours.
-cel_code = Path(__file__).with_name('CelShade.usf').read_text()
+cel_code = shader('CelShade')
 for name, rim, teal, sheen in [
         ('Alloy',        1.18, 0.12, 1.00),
         ('CrowdPaint',   0.76, 0.24, 0.08),
         ('CityTint',     0.49, 0.55, 0.00),
-        ('MarketLeaves', 0.82, 0.93, 0.00)]:
+        ('MarketLeaves', 0.34, 0.65, 0.00)]:
     mat = material(name, refresh=True)
     mat.set_editor_property('shading_model', u.MaterialShadingModel.MSM_UNLIT)
     pigment = (node(u.MaterialExpressionVertexColor, -980, -480)
                if name in ('CrowdPaint', 'MarketLeaves') else color_parameter(-980, -480))
-    sun = node(u.MaterialExpressionSkyAtmosphereLightDirection, -980, 110)
-    sun.set_editor_property('light_index', 0)
     custom('EMISSIVE_COLOR', cel_code, {
         'Pigment': pigment,
         'SurfaceN': node(u.MaterialExpressionPixelNormalWS, -980, -230),
         'ToEye': node(u.MaterialExpressionCameraVectorWS, -980, -60),
-        'SunDir': sun,
+        'SunDir': sunlight(-980, 110),
         'RimStrength': scalar('RimStrength', rim, 280),
         'TealMix': scalar('TealMix', teal, 450),
         'Sheen': scalar('Sheen', sheen, 620),
     }, 0)
+    if name == 'MarketLeaves':
+        mat.set_editor_property('two_sided', True)
+        canopy_wind()
     save()
 
 
@@ -128,7 +154,9 @@ mat.set_editor_property('blendable_location', u.BlendableLocation.BL_SCENE_COLOR
 screen = node(u.MaterialExpressionScreenPosition, -1750, -140)
 size = node(u.MaterialExpressionViewSize, -1750, 100)
 ink = {'SceneRGB': scene_sample(u.SceneTextureId.PPI_POST_PROCESS_INPUT0, -1240),
-       'ViewFrac': screen, 'ViewPixels': size}
+       'ViewFrac': screen, 'ViewPixels': size,
+       'ScenePos': node(u.MaterialExpressionWorldPosition, -830, 1230),
+       'Waterline': scalar('Waterline', -1000000.0, 1430)}
 for i, direction in enumerate(('NW', 'N', 'NE', 'W', 'C', 'E', 'SW', 'S', 'SE')):
     dx, dy = i % 3 - 1, i // 3 - 1
     y = (i-4)*245
@@ -180,23 +208,16 @@ if mat:
         output(expr,prop)
     save()
 
-mat = material('Eclipse')
-if mat:
+for name in ('DaySky', 'Eclipse'):
+    mat = material(name, refresh=True)
     mat.set_editor_property('shading_model', u.MaterialShadingModel.MSM_UNLIT)
     mat.set_editor_property('two_sided', True)
     mat.set_editor_property('is_sky', True)
-    shader = node(u.MaterialExpressionCustom, -350, 0)
-    shader.set_editor_property('code', Path(__file__).with_name('Eclipse.usf').read_text())
-    shader.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT3)
-    inputs = []
-    for key in ['EyeRay','Seconds']:
-        item = u.CustomInput()
-        item.set_editor_property('input_name',key)
-        inputs.append(item)
-    shader.set_editor_property('inputs',inputs)
-    for key,kind,y in [('EyeRay',u.MaterialExpressionCameraVectorWS,0),('Seconds',u.MaterialExpressionTime,240)]:
-        assert edit.connect_material_expressions(node(kind,-720,y),'',shader,key)
-    output(shader,'EMISSIVE_COLOR')
+    sky = {'EyeRay': node(u.MaterialExpressionCameraVectorWS, -900, 0),
+           'Seconds': node(u.MaterialExpressionTime, -900, 180)}
+    if name == 'DaySky':
+        sky['SunDir'] = sunlight(-900, 360)
+    custom('EMISSIVE_COLOR', shader(name), sky, 0)
     save()
 
 # Share a single original painted texture across all four window displays.
@@ -221,25 +242,58 @@ if atlas:
         output(scale, 'EMISSIVE_COLOR')
         save()
 
-mat = material('Tide')
-if mat:
-    wave = node(u.MaterialExpressionCustom, -400, 0)
-    wave.set_editor_property('code', Path(__file__).with_name('Tide.usf').read_text())
-    wave.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT3)
-    pins = []
-    for key in ('WaterPos', 'Seconds', 'EyeRay'):
-        pin = u.CustomInput()
-        pin.set_editor_property('input_name', key)
-        pins.append(pin)
-    wave.set_editor_property('inputs', pins)
-    for key, kind, y in [('WaterPos', u.MaterialExpressionWorldPosition, 0),
-                         ('Seconds', u.MaterialExpressionTime, 220),
-                         ('EyeRay', u.MaterialExpressionCameraVectorWS, 440)]:
-        assert edit.connect_material_expressions(node(kind, -740, y), '', wave, key)
-    output(wave, 'BASE_COLOR')
-    shine = node(u.MaterialExpressionConstant, -310, 260)
-    shine.set_editor_property('r', .19)
-    output(shine, 'ROUGHNESS')
+mat = material('Tide', refresh=True)
+mat.set_editor_property('blend_mode', u.BlendMode.BLEND_TRANSLUCENT)
+mat.set_editor_property('shading_model', u.MaterialShadingModel.MSM_UNLIT)
+mat.set_editor_property('translucency_pass', u.MaterialTranslucencyPass.MTP_BEFORE_DOF)
+mat.set_editor_property('compute_fog_per_pixel', True)
+depth_fade = node(u.MaterialExpressionDepthFade, -980, 640)
+depth_fade.set_editor_property('fade_distance_default', 160.0)
+depth_fade.set_editor_property('opacity_default', 1.0)
+scene_depth = node(u.MaterialExpressionSceneDepth, -980, 230)
+scene_depth.set_editor_property('input_mode', u.MaterialSceneAttributeInputMode.OFFSET_FRACTION)
+custom('EMISSIVE_COLOR', shader('Tide'), {
+    'WaterPos': node(u.MaterialExpressionWorldPosition, -980, -500),
+    'Seconds': node(u.MaterialExpressionTime, -980, -320),
+    'EyeRay': node(u.MaterialExpressionCameraVectorWS, -980, -140),
+    'SunDir': sunlight(-980, 40),
+    'OpaqueZ': scene_depth,
+    'WaterZ': node(u.MaterialExpressionPixelDepth, -980, 435),
+}, 0)
+custom('OPACITY', 'return lerp(.78, .97, Fade);', {'Fade': depth_fade}, 500)
+save()
+
+# RGB goes to zero outside the SDF. Disable vertex fog so the transparent
+# corners of a large additive billboard can never form a glowing rectangle.
+for name in ('HeatRibbon', 'EnergyGate', 'Shockwave', 'StarSpark', 'EmberFlame', 'SmokePlume'):
+    mat = material(name, refresh=True)
+    smoke = name == 'SmokePlume'
+    mat.set_editor_property('used_with_instanced_static_meshes', True)
+    mat.set_editor_property('shading_model', u.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property('blend_mode', u.BlendMode.BLEND_TRANSLUCENT if smoke else u.BlendMode.BLEND_ADDITIVE)
+    mat.set_editor_property('translucency_pass', u.MaterialTranslucencyPass.MTP_BEFORE_DOF)
+    mat.set_editor_property('two_sided', True)
+    mat.set_editor_property('use_translucency_vertex_fog', False)
+    sprite = {'FXUV': node(u.MaterialExpressionTextureCoordinate, -980, -250),
+              'Seconds': node(u.MaterialExpressionTime, -980, -60)}
+    strength = node(u.MaterialExpressionPerInstanceCustomData, -980, 260)
+    strength.set_editor_property('data_index', 0)
+    strength.set_editor_property('const_default_value', 1.0)
+    interpolated = node(u.MaterialExpressionVertexInterpolator, -680, 300)
+    link(strength, interpolated, '')
+    if smoke:
+        # Smoke absorbs light. Give it a cool, scalloped translucent mask.
+        custom('EMISSIVE_COLOR', 'return lerp(float3(.043,.048,.08),float3(.22,.24,.32),FXUV.y);',
+               {'FXUV': sprite['FXUV']}, -100)
+        custom('OPACITY', '''
+float2 p = FXUV.xy*2.-1.;
+float a = atan2(p.y,p.x+1.e-7);
+float edge = .69+.075*sin(5.*a-Seconds*2.)+.044*sin(9.*a+Seconds*1.5);
+return Strength*(1.-smoothstep(.18,edge+.13,length(p)));
+''', {**sprite, 'Strength': interpolated}, 300)
+    else:
+        custom('EMISSIVE_COLOR', shader(name), sprite, -100)
+        output(interpolated, 'OPACITY')
     save()
 
 # Instanced tower glass and vehicle clear coat. All inputs are mesh or world data.
@@ -265,9 +319,9 @@ for name, metallic, roughness in [('MetroRoad', .04, .61), ('MetroWall', .31, .2
         assert edit.connect_material_expressions(node(kind, -820, i*230), '', surface, key)
     output(surface, 'BASE_COLOR')
     for i, (key, value) in enumerate([('ROUGHNESS', roughness), ('METALLIC', metallic)]):
-        scalar = node(u.MaterialExpressionConstant, -300, 300+i*120)
-        scalar.set_editor_property('r', value)
-        output(scalar, key)
+        constant = node(u.MaterialExpressionConstant, -300, 300+i*120)
+        constant.set_editor_property('r', value)
+        output(constant, key)
     save()
 
 # Versioned assets let an existing installation adopt the scans without removing user content.
@@ -294,16 +348,16 @@ def tex_object(stem, y):
     return sample
 
 
-for name, shader, pin in [('HarborRain', 'HarborScan', 'Pos'), ('AvenueRain', 'AvenueScan', 'Coord')]:
-    mat = material(name)
+for name, road_scan, pin in [('HarborRain', 'HarborScan', 'Pos'), ('AvenueRain', 'AvenueScan', 'Coord')]:
+    mat = material(name, refresh=True)
     if mat:
         mat.set_editor_property('used_with_instanced_static_meshes', True)
         coord = node(u.MaterialExpressionWorldPosition, -950, 0)
-        base = Path(__file__).with_name(shader+'.usf').read_text()
+        base = shader(road_scan)
         custom('BASE_COLOR', base, {pin:coord, 'Bitumen':tex_object('asphalt_02', 250),
                                      'Slab':tex_object('concrete_pavement', 480)}, 0)
         custom('ROUGHNESS', Path(__file__).with_name('Wet.usf').read_text(),
-               {'Coord':coord, 'Wear':tex_object('RoadWear', 720),
+               {'Coord':coord, 'Wear':tex_object('RoadWear', 720), 'SunDir':sunlight(-950, 1090),
                 'ClockS':node(u.MaterialExpressionTime, -950, 910)}, 470)
         save()
 
@@ -332,11 +386,12 @@ return 1.45*(w.x*Texture2DSample(SurfaceTex,SurfaceTexSampler,p.yz).rgb+
 '''.replace('SIZE_CM','1650.' if name=='RidgeStone' else '310.'),feeds,0)
         save()
 
-mat = material('Woodland')
+mat = material('Woodland', refresh=True)
 if mat:
     mat.set_editor_property('used_with_instanced_static_meshes', True)
     mat.set_editor_property('two_sided', True)
     mat.set_editor_property('blend_mode', u.BlendMode.BLEND_MASKED)
+    canopy_wind()
     uv = node(u.MaterialExpressionTextureCoordinate,-950,-310)
     spray = tex_object('Bough',-80)
     custom('OPACITY_MASK', '''

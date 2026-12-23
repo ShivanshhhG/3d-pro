@@ -1,0 +1,11 @@
+// Vertex shader, in centimetres. UV1.x is zero at the roots and increases
+// up the crown. UV1.y allows extra motion at the leaf tips only.
+float2 weight = saturate(BranchUV.xy);
+float2 windUV = TreePos.xy;
+float phase = dot(windUV,float2(.00125,.00072));
+float breeze = sin(Seconds*1.41-phase);
+float gust = .68+.32*sin(Seconds*.61-dot(windUV,float2(.00069,-.00036)));
+float flutter = sin(Seconds*4.23+dot(TreePos.xyz,float3(.020,.013,.024)));
+float bend = weight.x*(5.8*breeze+1.55*sin(Seconds*2.26+phase))*gust;
+float rustle = flutter*weight.y*gust;
+return float3(bend+1.43*rustle,.41*bend-.84*rustle,.85*rustle-.042*abs(bend));
