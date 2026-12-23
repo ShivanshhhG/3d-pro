@@ -1,0 +1,10 @@
+float2 p=Coord.xy;
+float wear=Texture2DSample(Wear,WearSampler,p/465.).r;
+float storm=smoothstep(.34,.87,.5+.5*sin(ClockS*.035+.2));
+float pool=sin(p.x*.017+cos(p.y*.023))+cos(p.y*.013+sin(p.x*.019));
+float rain=storm*(1.-smoothstep(-.6,.75,pool+wear-.55));
+float2 c=p/51.;
+float2 cell=floor(c);
+float phase=frac(ClockS*1.95+frac(dot(cell,float2(.1271,.7135))));
+float ring=exp(-90.*abs(length(frac(c)-.5)-phase*.42))*(1.-phase);
+return lerp(.31+.48*wear,.085+.21*ring,rain);

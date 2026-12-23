@@ -5,6 +5,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -86,6 +87,20 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     StreetParts.Emplace(Pool(Ball,{9.f,.48f,.03f},Lamp));
     auto* RimMesh=ReadStreetMesh(TEXT("RoadWheel"),Paint);
     StreetParts.Emplace(Pool(RimMesh?RimMesh:Tube,FLinearColor::White,RimMesh?Paint:Alloy));
+    for (int32 I=0;I<6;++I)
+    {
+        auto* BeamLamp=NewObject<USpotLightComponent>(Host);
+        BeamLamp->SetMobility(EComponentMobility::Movable);
+        BeamLamp->SetCastShadows(false);
+        BeamLamp->SetAttenuationRadius(1510.f);
+        BeamLamp->SetInnerConeAngle(12.f);
+        BeamLamp->SetOuterConeAngle(29.f);
+        BeamLamp->SetLightColor(FLinearColor(.73f,.86f,1.f));
+        BeamLamp->SetIntensity(4200.f);
+        BeamLamp->SetVisibility(false);
+        BeamLamp->RegisterComponent();
+        RoadLights.Emplace(BeamLamp);
+    }
     auto* Web=Pool(Cube,{.46f,.66f,.72f},Lamp);
     auto* Curb=Pool(Cube,{.29f,.32f,.34f},nullptr);
     auto* Stripe=Pool(Cube,{.89f,.81f,.59f},nullptr);
@@ -141,7 +156,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     if (TreeA) Pink->SetMaterial(0,Leaves?Leaves:Paint);
     if (TreeB) Green->SetMaterial(0,Leaves?Leaves:Paint);
     auto* Pavestone=Pool(Cube,{.52f,.49f,.44f},nullptr);
-    if (auto* Stone=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/BoulevardStone.BoulevardStone")))
+    if (auto* Stone=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/HarborRain.HarborRain")))
         Pavestone->SetMaterial(0,Stone);
     auto* Ivy=Pool(Ball,{.035f,.26f,.135f},nullptr);
     auto* Lime=Pool(Ball,{.29f,.62f,.115f},nullptr);
@@ -378,9 +393,10 @@ void AHarborPilot::AnimateDistrict(float Dt)
         auto InBounds=[&](double AlongCm)
         {
             if (LocalRoute) return true;
-            if (AcrossTown) return FMath::Abs(GridId)<=26 && AlongCm<=MetroGrid::East &&
-                AlongCm>=(GridId==0?-26000.:MetroGrid::West);
-            return GridId>=0 && GridId<=MetroGrid::Columns && FMath::Abs(AlongCm)<=MetroGrid::Edge &&
+            if (!ZoneSix::RoadAllowed(AcrossTown?AlongCm:X,AcrossTown?X:AlongCm)) return false;
+            if (AcrossTown) return FMath::Abs(GridId)<=26 && AlongCm<=MetroGrid::Avenue(24) &&
+                AlongCm>=(GridId==0?-26000.:MetroGrid::Avenue(-3));
+            return GridId>=-3 && GridId<=24 && FMath::Abs(AlongCm)<=MetroGrid::Edge &&
                 (GridId>=3 || FMath::Abs(AlongCm)>=14000.);
         };
         auto OnRoute=[&](double Offset,double AlongCm,double Z)
@@ -582,6 +598,31 @@ void AHarborPilot::AnimateDistrict(float Dt)
         }
     }
     check(Slot==Crowd.Num());
+    // Pool unshadowed lights for nearby traffic. Fade at the edge of the lighting radius.
+    TArray<int32,TInlineAllocator<6>> NearestCars;
+    auto RangeSq=[&](int32 Id){return FVector::DistSquared(Focus,Crowd[Id].Ground);};
+    for(int32 Id=0;Id<Crowd.Num();++Id)
+    {
+        const auto& Car=Crowd[Id];
+        if (Car.Person || Car.Life<=0 || RangeSq(Id)>4200.*4200.) continue;
+        int32 Rank=0;
+        while(Rank<NearestCars.Num() && RangeSq(NearestCars[Rank])<=RangeSq(Id)) ++Rank;
+        if (Rank>=RoadLights.Num()) continue;
+        if (NearestCars.Num()==RoadLights.Num()) NearestCars.Pop();
+        NearestCars.Insert(Id,Rank);
+    }
+    for(int32 I=0;I<RoadLights.Num();++I)
+    {
+        auto* LampUnit=RoadLights[I].Get();
+        if (!LampUnit) continue;
+        LampUnit->SetVisibility(I<NearestCars.Num());
+        if (I>=NearestCars.Num()) continue;
+        const auto& Car=Crowd[NearestCars[I]];
+        const FRotator Aim(-8,Car.Yaw+90.,0);
+        const FVector Mount=FRotator(0,Car.Yaw,0).RotateVector(FVector(0,Car.Half.Y+4.,Car.Bike?87.:65.));
+        LampUnit->SetWorldLocationAndRotation(Car.Ground+Mount,Aim);
+        LampUnit->SetIntensity(float((Car.Bike?1900.:4200.)*(1.-RangeSq(NearestCars[I])/(4200.*4200.))));
+    }
     for(auto& Wheel : Frames[Rubber]) Wheel.SetRotation(FRotator(90,0,0).Quaternion());
     for(int32 I=0; I<20; ++I)
     {

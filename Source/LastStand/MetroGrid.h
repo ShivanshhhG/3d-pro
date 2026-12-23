@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 namespace MetroGrid
 {
@@ -15,5 +16,39 @@ inline int Nearest(int slot,int period,double index)
 inline double Wrap(double value,double center,double span)
 {
     return value-span*std::floor((value-center)/span+.5);
+}
+}
+
+namespace ZoneSix
+{
+constexpr double Left=-85000,Right=415000,Limit=250000,WestBank=125000,EastBank=175000;
+constexpr int Bridges[]={15,5,-9,-18};
+inline bool Bridge(double y)
+{
+    for(int row:Bridges) if(std::abs(y-MetroGrid::Cross(row))<=1150.) return true;
+    return false;
+}
+inline bool Water(double x,double y)
+{
+    return x>WestBank && x<EastBank && !Bridge(y);
+}
+inline bool Runway(double x,double y)
+{
+    return x>214000 && x<320000 && y<-97000 && y>-203000;
+}
+inline bool Mountains(double x,double y){return y>204000 && x<123000;}
+inline bool RoadAllowed(double x,double y)
+{
+    if(x<Left || x>Right || std::abs(y)>Limit || Water(x,y) || Mountains(x,y) || Runway(x,y)) return false;
+    if(!Bridge(y) && x>178000 && x<285000 && ((y>100000 && y<191000) || (y>-40000 && y<49000))) return false;
+    if(x<-26400 && x>-75000 && std::abs(y)<14000) return false;
+    return true;
+}
+inline double Ridge(double x,double y)
+{
+    double rise=std::clamp((y-204000.)/41000.,0.,1.)*std::clamp((123000.-x)/18000.,0.,1.);
+    double rock=std::sin(x*.00011+y*.00016)*4100.+std::sin(x*.00023-y*.00018)*2600.
+        +std::cos(y*.0007+x*.00052)*900.+std::sin(x*.0017-y*.0012)*310.;
+    return rise*(20500.+rock);
 }
 }

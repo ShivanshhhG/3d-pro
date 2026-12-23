@@ -11,6 +11,7 @@ class UInstancedStaticMeshComponent;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
 class USkyLightComponent;
+class USpotLightComponent;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -44,6 +45,7 @@ public:
 private:
     friend class AHarborHUD;
     TArray<FStreetParticipant> Crowd;
+    TArray<TWeakObjectPtr<USpotLightComponent>> RoadLights;
     int32 Riding=INDEX_NONE, Wallet=100;
     double DriveSpeed=0;
     bool Chauffeur=false;
@@ -59,6 +61,7 @@ private:
     void ResetPilot();
     void MakeSuit();
     void PoseSuit(float Delta);
+    void BuildLandmarks(AActor* Host);
     void BuildDistrict(AActor* Host);
     void AnimateDistrict(float Dt);
     TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> StreetParts;

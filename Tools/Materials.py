@@ -187,3 +187,81 @@ for name, metallic, roughness in [('MetroRoad', .04, .61), ('MetroWall', .31, .2
         scalar.set_editor_property('r', value)
         output(scalar, key)
     save()
+
+# Versioned assets let an existing installation adopt the scans without removing user content.
+def scan(stem):
+    path = folder + '/' + stem
+    if not assets.does_asset_exist(path):
+        task = u.AssetImportTask()
+        for key, value in dict(filename=str(Path(__file__).with_name('Surfaces') / (stem + '.jpg')),
+                               destination_path=folder, automated=True, save=True).items():
+            task.set_editor_property(key, value)
+        tools.import_asset_tasks([task])
+    image = assets.load_asset(path)
+    if not image:
+        raise RuntimeError('Surface import failed: ' + stem)
+    return image
+
+
+def custom(prop, code, sources, y):
+    target = node(u.MaterialExpressionCustom, -380, y)
+    pins = []
+    for name in sources:
+        pin = u.CustomInput()
+        pin.set_editor_property('input_name', name)
+        pins.append(pin)
+    target.set_editor_property('inputs', pins)
+    target.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT1 if prop == 'ROUGHNESS'
+                               else u.CustomMaterialOutputType.CMOT_FLOAT3)
+    target.set_editor_property('code', code)
+    for name, source in sources.items():
+        assert edit.connect_material_expressions(source, '', target, name)
+    output(target, prop)
+
+
+def tex_object(stem, y):
+    sample = node(u.MaterialExpressionTextureObject, -950, y)
+    image = scan(stem)
+    sample.set_editor_property('texture', image)
+    if image.get_editor_property('compression_settings') == u.TextureCompressionSettings.TC_GRAYSCALE:
+        sample.set_editor_property('sampler_type', u.MaterialSamplerType.SAMPLERTYPE_GRAYSCALE)
+    return sample
+
+
+for name, shader, pin in [('HarborRain', 'HarborScan', 'Pos'), ('AvenueRain', 'AvenueScan', 'Coord')]:
+    mat = material(name)
+    if mat:
+        mat.set_editor_property('used_with_instanced_static_meshes', True)
+        coord = node(u.MaterialExpressionWorldPosition, -950, 0)
+        base = Path(__file__).with_name(shader+'.usf').read_text()
+        custom('BASE_COLOR', base, {pin:coord, 'Bitumen':tex_object('asphalt_02', 250),
+                                     'Slab':tex_object('concrete_pavement', 480)}, 0)
+        custom('ROUGHNESS', Path(__file__).with_name('Wet.usf').read_text(),
+               {'Coord':coord, 'Wear':tex_object('RoadWear', 720),
+                'ClockS':node(u.MaterialExpressionTime, -950, 910)}, 470)
+        save()
+
+for name in ('RidgeStone','Tenement','Masonry'):
+    mat = material(name)
+    if mat:
+        mat.set_editor_property('used_with_instanced_static_meshes', True)
+        feeds = {'Coord':node(u.MaterialExpressionWorldPosition, -950, 0),
+                 'Nrm':node(u.MaterialExpressionPixelNormalWS, -950, 240),
+                 'SurfaceTex':tex_object('rock_wall_02' if name=='RidgeStone' else 'brick_wall_001', 510)}
+        if name == 'Tenement':
+            feeds['ViewDir'] = node(u.MaterialExpressionCameraVectorWS,-950,730)
+            custom('BASE_COLOR', Path(__file__).with_name('TowerScan.usf').read_text(),feeds,0)
+            display = node(u.MaterialExpressionTextureObject,-950,840)
+            display.set_editor_property('texture', atlas)
+            custom('EMISSIVE_COLOR', Path(__file__).with_name('Offices.usf').read_text(),
+                   {'Coord':feeds['Coord'],'Nrm':feeds['Nrm'],'DisplayTex':display},390)
+        else:
+            custom('BASE_COLOR', '''
+float3 w=pow(abs(Nrm),4.);
+w/=max(.001,w.x+w.y+w.z);
+float3 p=Coord/SIZE_CM;
+return 1.45*(w.x*Texture2DSample(SurfaceTex,SurfaceTexSampler,p.yz).rgb+
+ w.y*Texture2DSample(SurfaceTex,SurfaceTexSampler,p.xz).rgb+
+ w.z*Texture2DSample(SurfaceTex,SurfaceTexSampler,p.xy).rgb);
+'''.replace('SIZE_CM','1650.' if name=='RidgeStone' else '310.'),feeds,0)
+        save()

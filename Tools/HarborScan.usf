@@ -1,0 +1,43 @@
+// Centimetre-scale running bond with limestone borders along each avenue.
+float2 p = Pos.xy;
+float3 tar=Texture2DSample(Bitumen,BitumenSampler,p/465.).rgb;
+float3 tile=Texture2DSample(Slab,SlabSampler,p/410.).rgb;
+float side = min(abs(abs(p.x)-3000.),abs(p.x-15000.));
+float walkMask = step(720.,side);
+float2 sizeCm = lerp(float2(72.,36.),float2(46.,59.5),walkMask);
+float2 uv = p/sizeCm;
+uv.x += frac(floor(uv.y)*.5);
+float2 cell = floor(uv);
+float tint = frac(52.982*frac(dot(cell,float2(.06711,.00584))));
+float2 d = (.5-abs(frac(uv)-.5))*sizeCm;
+float seam = min(d.x,d.y);
+float footprint = length(fwidth(p));
+float aa = clamp(footprint,.1,5.);
+float face = smoothstep(.32-aa*.5,.65+aa*.5,seam);
+float grain = frac(52.982*frac(dot(floor(p*.68),float2(.06711,.00584))));
+if (side<720.)
+{
+    // Rubber wear at each wheel track and fine aggregate between resurfacing seams.
+    float lane = abs(frac(side/360.)-.5)*360.;
+    float wheel = exp(-abs(lane-83.)*.041);
+    float pavingPatch = frac(52.982*frac(dot(floor(p/float2(360.,740.)),float2(.06711,.00584))));
+    float fleck = lerp(grain,.5,smoothstep(.8,4.,footprint));
+    float asphalt = (.63+.24*pavingPatch+.46*fleck)*(1.-.23*wheel);
+    float joint = abs(frac((p.y+3.*sin(p.x*.064))/740.+.5)-.5)*740.;
+    asphalt *= .68+.32*smoothstep(.2,2.+aa,joint);
+    float3 road = tar*float3(.65,.78,.92)*asphalt;
+    if (side<14. && side>4.) road=float3(.95,.56,.1)*(.72+.28*fleck);
+    if (side>684.) road*=.64;
+    return road;
+}
+float wash = .035*sin(p.x*.061+sin(p.y*.12))+.03*cos(dot(p,float2(.11,.035)));
+float3 stone = lerp(float3(.14,.23,.36),float3(.39,.46,.58),tint);
+stone = lerp(stone,lerp(float3(.63,.19,.095),float3(.93,.58,.29),tint),walkMask);
+float border = abs(side-732.);
+if (side>691. && side<720.) stone=float3(.025,.29,.31);
+if (abs(side-692.)<2.) stone=float3(.91,.53,.105);
+if (border<10.) stone=float3(.87,.76,.55);
+if (abs(border-11.)<1.5) stone=float3(.11,.20,.24);
+float bevel = face*(1.-smoothstep(.8,2.2,seam))*(frac(uv.y)<.5?1.:-.5);
+float3 detail = stone*(.48+tile*3.4)*(.94+wash+.10*grain+.19*bevel)*lerp(.52,1.,face);
+return lerp(detail,stone*.94,smoothstep(2.,12.,footprint));

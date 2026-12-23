@@ -57,7 +57,7 @@ The Mac launcher runs the included Unreal Python material builder once, using th
 
 ## Spider district
 
-Start at the market crossing facing west. Follow the boulevard through the houses and villas to the beach. Turn around and head east to cross the bridge on foot. The flight course is above the same streets. Traffic runs in both directions. Approach traffic on foot. X takes the nearest vehicle or greets a nearby pedestrian. Z pays $10 from a $100 session wallet for a driver to continue along the avenue. Steering or braking takes manual control. Use W/S for acceleration and reverse, A/D for steering, Space for braking and X to get out. Vehicles stay where you leave them.
+Start at the market crossing facing up the shopping avenue. Follow the boulevard through the houses and villas to the beach. Turn around and head east to cross the bridge on foot. The flight course is above the same streets. Traffic runs in both directions. Approach traffic on foot. X takes the nearest vehicle or greets a nearby pedestrian. Z pays $10 from a $100 session wallet for a driver to continue along the avenue. Steering or braking takes manual control. Use W/S for acceleration and reverse, A/D for steering, Space for braking and X to get out. Vehicles stay where you leave them.
 
 On foot or in flight, hold E or left click to fire. Traffic and pedestrians have individual health. Damage stops vehicles, which smoke and explode at zero health. Blasts affect nearby people and traffic. Pedestrians flee nearby impacts and can fall when killed. Vehicle impacts can damage pedestrians and other vehicles. Traffic uses simplified collision bounds, not a rigid-body simulation. The radial webs and spiders are decorative. The harbour water still triggers a retry. Hold C for the front view of the helmet adapted from the supplied reference.
 
@@ -73,12 +73,14 @@ The heads in Walker0–3 are adapted from [MakeHuman hm08 base.obj](https://gith
 
 ### Lantern avenues
 
-The district starts under an eclipse. Press **B** to switch between afternoon and the emerald eclipse, and **V** to switch rain on or off independently. **R** returns to the current flight checkpoint.
+The district starts under an eclipse. Rain, road wetness, light and fog cycle automatically. Hold **M** to see your position and heading. **R** returns to the current flight checkpoint.
 
 The launcher imports the original generated shop art in Tools/Arcade.png and builds WindowArt and Canopy once. The four panels share a texture, and street trees share two mesh assets generated with Tools/StreetTrees.py. Store windows are decorative. Look above the roadway for moving lanterns and along the pavement for falling petals.
 
 ### Metropolitan grid
 
-The market and bridge remain in the original harbour. At the starting crossing, turn around and travel east over the bridge to reach the larger grid. Head north from Midtown for Grand Park, or continue east to the docks. All areas share the same continuous level. The outermost avenues are 3.6 km apart and the outermost cross streets are 4.8 km apart. Blocks are generally 180 by 90 metres.
+The market and bridge remain in the original harbour. The main river lies east of the market. Four bridges cross it. Head north from Midtown for Grand Park, or continue east to the docks. All areas share the same continuous level. The terrain footprint is 5 km by 5 km including the river and ridge. The outermost avenues are 4.86 km apart and the outermost cross streets are 4.8 km apart. Blocks are generally 180 by 90 metres.
 
 The skyline uses repeated building meshes with distance culling and procedural window materials. Moving traffic and pedestrians use a pool near the player, so distant traffic is not a persistent citywide simulation. Vehicles that have been taken or parked keep their position for the session. The city is fictional and uses no real-world street database.
+
+The airport, launch pads, transit buildings and monuments are exterior prototypes. The route map is schematic. The Mac launcher imports [Poly Haven surface scans](Tools/Surfaces/CREDITS.md) on first use.

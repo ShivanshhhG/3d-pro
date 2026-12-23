@@ -12,7 +12,7 @@ fi
 /bin/bash "$build" LastStandEditor Mac Development "-Project=$project" -WaitMutex
 market_ready() {
     local asset
-    for asset in MetroRoad MetroWall Lacquer CurtainGlass Tide MarketLeaves BoulevardStone CrowdPaint CityTint CityMetal CityGlass CityGlow; do
+    for asset in HarborRain AvenueRain Tenement Masonry RidgeStone MetroRoad MetroWall Lacquer CurtainGlass Tide MarketLeaves BoulevardStone CrowdPaint CityTint CityMetal CityGlass CityGlow; do
         [[ -s "Content/HarborGenerated/$asset.uasset" ]] || return 1
     done
 }

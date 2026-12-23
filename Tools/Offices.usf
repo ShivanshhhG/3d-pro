@@ -1,0 +1,23 @@
+// Glazed bays, masonry spandrels and recessed shop fronts.
+float z=Coord.z+2020.;
+float plane=abs(Nrm.x)>.5?Coord.x:Coord.y;
+float along=abs(Nrm.x)>.5?Coord.y:Coord.x;
+float style=frac(sin(floor(plane*.1)*.173)*317.);
+float2 uv=float2(along/(style>.5?175.:233.),z/360.);
+float2 bay=frac(uv);
+float2 room=floor(uv);
+float seed=frac(52.982*frac(dot(room,float2(.06711,.00584))));
+float2 shop=float2(along/630.,(310.-z)/270.);
+float panel=floor(4.*frac(sin(floor(shop.x)*.44+plane*.01)*273.));
+float2 displayUV=(float2(fmod(panel,2.),floor(panel*.5))+.01+.98*frac(shop))*.5;
+float3 displayRGB=Texture2DSample(DisplayTex,DisplayTexSampler,displayUV).rgb;
+if(abs(Nrm.z)>.5) return float3(0.,0.,0.);
+if(z<360. && style>.39) {
+    float frame=step(.025,frac(shop.x))*step(frac(shop.x),.975)*step(40.,z)*step(z,310.);
+    float fade=1.-smoothstep(.02,.24,length(fwidth(shop)));
+    return displayRGB*frame*fade*(.62+style*.48);
+}
+float edge=min(bay.x,1.-bay.x);
+float pane=step(.045+.09*style,edge)*step(.205,bay.y)*step(bay.y,.982);
+float blind=.79+.21*smoothstep(-.2,.8,cos(bay.y*116.));
+return lerp(float3(.25,.49,.71),float3(1.2,.59,.21),step(.86,seed))*pane*step(.79,seed)*blind;
