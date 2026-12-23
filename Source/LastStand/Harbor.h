@@ -8,6 +8,10 @@
 #include "Harbor.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UDirectionalLightComponent;
+class UExponentialHeightFogComponent;
+class USkyLightComponent;
+class UStaticMeshComponent;
 
 UCLASS()
 class AHarborMode : public AGameModeBase
@@ -38,7 +42,14 @@ private:
     void AnimateDistrict(float Dt);
     TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> StreetParts;
     bool bDetailedTraffic=false;
-    bool bShowRain=true;
+    bool bShowRain=false;
+    bool bStorm=false;
+    void SetStreetLight(bool StormEnabled);
+    TWeakObjectPtr<UDirectionalLightComponent> KeySun;
+    TWeakObjectPtr<UDirectionalLightComponent> SkyBounce;
+    TWeakObjectPtr<UExponentialHeightFogComponent> Haze;
+    TWeakObjectPtr<USkyLightComponent> StreetSky;
+    TWeakObjectPtr<UStaticMeshComponent> StormShell;
     float StreetClock=0, StreetStep=0;
     void ToggleJets() { bToggleRequested = true; }
     void Retry() { bRetryRequested = true; }

@@ -68,3 +68,9 @@ Press **G** to move to the central avenue, **V** to toggle rain, and **R** to re
 The four car meshes and articulated pedestrian parts are checked into Content/District as binary position, colour and triangle data. A packaged build must stage that directory as non-asset data. For editor play no additional downloads are needed.
 
 The heads in Walker0–3 are adapted from [MakeHuman hm08 base.obj](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj), released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/) by Data Collection AB, Joel Palmius and Jonas Hauquier. To regenerate the district models run `python3 Tools/DistrictModels.py /path/to/base.obj` with NumPy installed.
+
+### Lantern avenues
+
+The district starts in clear afternoon light. Press **G** for the shopping avenue, **B** to switch between afternoon and the emerald eclipse, and **V** to switch rain on or off independently. **R** returns to the current flight checkpoint.
+
+The launcher imports the original generated shop art in Tools/Arcade.png and builds WindowArt and Canopy once. The four panels share a texture, and street trees share two mesh assets generated with Tools/StreetTrees.py. Store windows are decorative. Look above the roadway for moving lanterns and along the pavement for falling petals.

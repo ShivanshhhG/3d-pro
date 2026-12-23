@@ -91,23 +91,17 @@ void AHarborPilot::BeginPlay()
         Dome->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere")));
         Dome->SetWorldScale3D(FVector(6500.));
         Dome->SetMaterial(0,Storm);
+        StormShell=Dome;
     }
     auto* Sun = SkyPart<UDirectionalLightComponent>(Sky);
-    Sun->SetWorldRotation(FRotator(-7,155,0));
     Sun->SetAtmosphereSunLight(true);
-    Sun->SetIntensity(4.8f);
-    Sun->SetLightColor(FLinearColor(.58f,1.f,.86f));
+    KeySun=Sun;
     auto* Rim = SkyPart<UDirectionalLightComponent>(Sky);
-    Rim->SetWorldRotation(FRotator(-30,-35,0));
     Rim->SetCastShadows(false);
-    Rim->SetLightColor(FLinearColor(.52f,.72f,1.f));
-    Rim->SetIntensity(2.8f);
-    auto* Mist = SkyPart<UExponentialHeightFogComponent>(Sky);
-    Mist->SetFogDensity(.045f);
-    Mist->SetFogInscatteringColor(FLinearColor(.038f,.095f,.11f));
-    Mist->SetStartDistance(4000.f);
-    auto* Fill = SkyPart<USkyLightComponent>(Sky);
-    Fill->SetIntensity(1.6f);
+    SkyBounce=Rim;
+    Haze=SkyPart<UExponentialHeightFogComponent>(Sky);
+    StreetSky=SkyPart<USkyLightComponent>(Sky);
+    SetStreetLight(false);
 
     auto* Mesh = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
     auto Box = [&](FVector Center, FVector Size, FLinearColor Tint)
@@ -184,7 +178,7 @@ void AHarborPilot::BeginPlay()
             const double Width = Avenue ? 1110 : Rng.RandRange(1090,1580);
             const double Depth = Rng.RandRange(1170,1640);
             const FVector Top = Base+FVector(0,0,H);
-            const FLinearColor Cladding[]={{.14f,.17f,.19f},{.36f,.29f,.22f},{.11f,.16f,.2f},{.26f,.28f,.3f}};
+            const FLinearColor Cladding[]={{.28f,.46f,.53f},{.68f,.34f,.20f},{.16f,.29f,.43f},{.77f,.63f,.43f}};
             Box(Base+FVector(0,0,H/2),{Width,Depth,H},Cladding[Style]);
             Detail(Steel,Top,{Width+38,Depth+38,36});
             Detail(Dark,Base+FVector(0,0,210),{Width+30,Depth+30,345});
@@ -249,9 +243,28 @@ void AHarborPilot::BeginPlay()
         Detail(Ice,Beacon+FVector(0,680*FMath::Cos(Angle),680*FMath::Sin(Angle)),{45,50,50});
     }
     BuildDistrict(Sky);
-    Fill->RecaptureSky();
+
     Drone = Box(Target,{430,430,430},{1.f,.08f,.01f});
     ResetPilot();
+}
+
+void AHarborPilot::SetStreetLight(bool StormEnabled)
+{
+    bStorm=StormEnabled;
+    if (!KeySun.IsValid() || !Haze.IsValid() || !StreetSky.IsValid() || !SkyBounce.IsValid()) return;
+    if (StormShell.IsValid()) StormShell->SetVisibility(bStorm);
+    // Rake sunlight along the avenues. A cool fill keeps faces readable under the awnings.
+    KeySun->SetWorldRotation(bStorm?FRotator(-7,155,0):FRotator(-46,94,0));
+    KeySun->SetIntensity(bStorm?4.8f:19.f);
+    KeySun->SetLightColor(bStorm?FLinearColor(.58f,1.f,.86f):FLinearColor(1.f,.80f,.59f));
+    SkyBounce->SetWorldRotation(FRotator(-25,-55,0));
+    SkyBounce->SetLightColor(FLinearColor(.49f,.68f,1.f));
+    SkyBounce->SetIntensity(bStorm?2.8f:5.f);
+    Haze->SetFogDensity(bStorm?.045f:.021f);
+    Haze->SetFogInscatteringColor(bStorm?FLinearColor(.038f,.095f,.11f):FLinearColor(.31f,.49f,.77f));
+    Haze->SetStartDistance(4000.f);
+    StreetSky->SetIntensity(bStorm?1.6f:1.15f);
+    StreetSky->RecaptureSky();
 }
 
 void AHarborPilot::ResetPilot()
@@ -286,13 +299,14 @@ void AHarborPilot::Tick(float Dt)
         if (Inspect) Boom->SetRelativeRotation(FRotator(0,180,0));
         else if (!Boom->GetRelativeRotation().IsNearlyZero()) Boom->SetRelativeRotation(FRotator::ZeroRotator);
     }
+    if (PC->WasInputKeyJustPressed(EKeys::B)) SetStreetLight(!bStorm);
     if (PC->WasInputKeyJustPressed(EKeys::V)) bShowRain=!bShowRain;
     if (PC->WasInputKeyJustPressed(EKeys::G))
     {
         Move->StopMovementImmediately();
         Move->SetMovementMode(MOVE_Falling);
-        SetActorLocation(FVector(3340,950,-1900),false,nullptr,ETeleportType::TeleportPhysics);
-        PC->SetControlRotation(FRotator(-3,105,0));
+        SetActorLocation(FVector(3290,1140,-1900),false,nullptr,ETeleportType::TeleportPhysics);
+        PC->SetControlRotation(FRotator(-2,93,0));
         return;
     }
     const bool Toggle = bToggleRequested;
@@ -387,7 +401,7 @@ void AHarborHUD::DrawHUD()
     DrawRect(FLinearColor(0,.015f,.04f,.84f),22,24,420,73);
     DrawText(TEXT("SPIDER ISLAND    /    01    HARBOUR RUN"),Aqua,36,36);
     DrawText(Goals[Pilot->Stage],FLinearColor::White,36,60,nullptr,1.2f);
-    DrawText(TEXT("G   Street view     V   Rain     C   Inspect suit"),Aqua,36,104);
+    DrawText(TEXT("G   Street     B   Day / storm     V   Rain     C   Suit"),Aqua,36,104);
     DrawLine(X-7,Y,X+7,Y,Aqua,2);
     DrawLine(X,Y-7,X,Y+7,Aqua,2);
     if (Pilot->Stage<3)

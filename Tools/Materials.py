@@ -90,3 +90,47 @@ if mat:
         assert edit.connect_material_expressions(node(kind,-720,y),'',shader,key)
     output(shader,'EMISSIVE_COLOR')
     save()
+
+# Share a single original painted texture across all four window displays.
+atlas_path = folder + '/Arcade'
+if not assets.does_asset_exist(atlas_path):
+    task = u.AssetImportTask()
+    for key, value in dict(filename=str(Path(__file__).with_name('Arcade.png')),
+                           destination_path=folder, automated=True, save=True).items():
+        task.set_editor_property(key, value)
+    tools.import_asset_tasks([task])
+atlas = assets.load_asset(atlas_path)
+if atlas:
+    mat = material('WindowArt')
+    if mat:
+        mat.set_editor_property('two_sided', True)
+        mat.set_editor_property('shading_model', u.MaterialShadingModel.MSM_UNLIT)
+        tex = node(u.MaterialExpressionTextureSample, -650, -200)
+        tex.set_editor_property('texture', atlas)
+        scale = node(u.MaterialExpressionMultiply, -250, -200)
+        scale.set_editor_property('const_b', 2.2)
+        assert edit.connect_material_expressions(tex, 'RGB', scale, 'A')
+        output(scale, 'EMISSIVE_COLOR')
+        save()
+
+# Three bands of painted light on the tree canopies, with sky-coloured shadows.
+mat = material('Canopy')
+if mat:
+    shade = node(u.MaterialExpressionCustom, -340, 0)
+    pins = []
+    for key in ('Pigment','Facing'):
+        item = u.CustomInput()
+        item.set_editor_property('input_name', key)
+        pins.append(item)
+    shade.set_editor_property('inputs', pins)
+    shade.set_editor_property('output_type', u.CustomMaterialOutputType.CMOT_FLOAT3)
+    shade.set_editor_property('code', '''
+float l = dot(Facing,normalize(float3(.35,-.48,.8)));
+float band = .48+.38*smoothstep(-.19,-.11,l)+.21*smoothstep(.52,.60,l);
+return Pigment * lerp(float3(.68,.78,1.1),float3(1.16,1.,.82),saturate(l+.32))*band;
+''')
+    for name, kind, y in [('Pigment',u.MaterialExpressionVertexColor,-100),
+                          ('Facing',u.MaterialExpressionPixelNormalWS,180)]:
+        assert edit.connect_material_expressions(node(kind,-740,y),'',shade,name)
+    output(shade,'BASE_COLOR')
+    save()

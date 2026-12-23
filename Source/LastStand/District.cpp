@@ -1,5 +1,6 @@
 #include "Harbor.h"
 #include "StreetMesh.h"
+#include "ProceduralMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -8,7 +9,7 @@
 
 namespace
 {
-enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, JeansPart=SleeveStart+4, ShoePart, RainPart, CountParts };
+enum EStreetPart { Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack, Pulse, CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, JeansPart=SleeveStart+4, ShoePart, RainPart, PetalPart, AmberPart, CountParts };
 constexpr double Streets[]={-3000.,3000.,15000.};
 constexpr double Road=-2020.;
 constexpr int32 Spokes=16;
@@ -70,6 +71,8 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         StreetParts.Emplace(Part);
     }
     StreetParts.Emplace(Pool(Cube,{.22f,.32f,.39f},Lamp));
+    StreetParts.Emplace(Pool(Ball,{1.46f,.44f,.58f},Lamp));
+    StreetParts.Emplace(Pool(Ball,{3.1f,1.17f,.34f},Lamp));
     auto* Web=Pool(Cube,{.46f,.66f,.72f},Lamp);
     auto* Curb=Pool(Cube,{.29f,.32f,.34f},nullptr);
     auto* Stripe=Pool(Cube,{.89f,.81f,.59f},nullptr);
@@ -92,14 +95,97 @@ void AHarborPilot::BuildDistrict(AActor* Host)
             }
         }
     }
+    // Late afternoon arcade. One shared quad batch for all the painted window bays.
+    auto* Artwork=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/WindowArt.WindowArt"));
+    TArray<FVector> WindowVertices;
+    TArray<FVector2D> WindowUV;
+    TArray<int32> WindowIndices;
+    auto Window=[&](FVector P,double Side,int32 Tile)
+    {
+        const int32 First=WindowVertices.Num();
+        for (int32 Corner=0;Corner<4;++Corner)
+        {
+            const bool Right=Corner==1 || Corner==2;
+            const bool Bottom=Corner>=2;
+            WindowVertices.Add(P+FVector(0,Side*(Right?95.:-95.),Bottom?-95.:95.));
+            WindowUV.Emplace((Tile%2)*.5+(Right?.496:.004),(Tile/2)*.5+(Bottom?.496:.004));
+        }
+        WindowIndices.Append({First,First+1,First+2,First,First+2,First+3});
+    };
+    auto* Cream=Pool(Cube,{.96f,.77f,.51f},nullptr);
+    auto* Cedar=Pool(Cube,{.28f,.075f,.032f},nullptr);
+    auto* Edge=Pool(Cube,{.07f,.115f,.17f},nullptr);
+    auto* Lantern=Pool(Ball,{3.6f,1.53f,.43f},Lamp);
+    UInstancedStaticMeshComponent* Cloth[]={
+        Pool(Cube,{.76f,.05f,.075f},nullptr),Pool(Cube,{.018f,.43f,.32f},nullptr),
+        Pool(Cube,{.9f,.31f,.024f},nullptr),Pool(Cube,{.29f,.085f,.62f},nullptr)};
+    auto* TreeA=ReadStreetMesh(TEXT("Blossom"),Paint);
+    auto* TreeB=ReadStreetMesh(TEXT("Maple"),Paint);
+    auto* Pink=Pool(TreeA?TreeA:Ball,{.98f,.28f,.49f},nullptr);
+    auto* Green=Pool(TreeB?TreeB:Ball,{.19f,.56f,.29f},nullptr);
+    auto* Leaves=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Canopy.Canopy"));
+    if (TreeA) Pink->SetMaterial(0,Leaves?Leaves:Paint);
+    if (TreeB) Green->SetMaterial(0,Leaves?Leaves:Paint);
+    auto* Pavestone=Pool(Cube,{.52f,.49f,.44f},nullptr);
+    FRandomStream Garden(441);
+    for(double X : Streets)
+    {
+        for(int32 Row=-5;Row<=5;Row+=2)
+        {
+            auto Tie=[&](int32 K)
+            {
+                return FVector(X+K*75.,Row*2100.+420,Road+626+3.6*K*K);
+            };
+            for(int32 K=-6;K<6;++K)
+                Edge->AddInstance(Segment(Tie(K),Tie(K+1),3),true);
+            for(int32 K=-5;K<=5;++K)
+            {
+                const FVector Anchor=Tie(K);
+                Add(BrassTrim,Anchor-FVector(0,0,10),{2,2,22});
+                Add(Cedar,Anchor-FVector(0,0,22),{23,23,5});
+            }
+        }
+        for (int32 J=-5;J<=5;J+=2)
+            for(int32 Bar=-4;Bar<=4;++Bar)
+                Add(Stripe,{X+Bar*58.,J*2100.+1050,Road+3},{32,277,2});
+        for(double S : {-1.,1.})
+        {
+            for(int32 Step=-115;Step<=115;++Step)
+                Add(Pavestone,{X+S*345,Step*119.,Road+10},{147,116,3});
+            for(int32 J=-6;J<6;++J)
+            {
+                const FVector P(X+S*410,J*2100.+810,Road+10);
+                Add(Cedar,P+FVector(0,0,18),{86,151,36});
+                Add(Cream,P+FVector(0,0,37),{94,160,8});
+                Add(Edge,P+FVector(0,0,42),{82,148,3});
+                const bool IsPink=(J%3!=0);
+                const double Scale=Garden.FRandRange(.85f,1.16f);
+                if (IsPink?TreeA:TreeB)
+                    (IsPink?Pink:Green)->AddInstance(FTransform(FRotator(0,Garden.FRandRange(-180,180),0),
+                        P+FVector(0,0,41),FVector(Scale)),true);
+                else
+                {
+                    Add(Cedar,P+FVector(0,0,141),{22,22,211});
+                    Add(IsPink?Pink:Green,P+FVector(0,0,305),{290,298,240});
+                }
+                // Slatted bench facing the street in the pocket between buildings.
+                const FVector Seat=P+FVector(S*57,300,0);
+                for(int32 Rail=0;Rail<4;++Rail)
+                    Add(Cedar,Seat+FVector(S*Rail*13,0,46),{11,180,6});
+                for(double End : {-1.,1.})
+                    Add(Edge,Seat+FVector(S*18,End*66,24),{40,8,44});
+                Add(Cedar,Seat+FVector(S*41,0,69),{6,180,37});
+            }
+        }
+    }
     // Street-facing glazing, door frames, fabric canopies and illuminated fascias.
     UInstancedStaticMeshComponent* Neon[] = { Pool(Cube,{.03f,1.7f,1.5f},Lamp),Pool(Cube,{2.5f,.18f,.46f},Lamp),
         Pool(Cube,{2.2f,.93f,.12f},Lamp),Pool(Cube,{.36f,.41f,2.2f},Lamp) };
     auto* Shade=Pool(Cube,{.022f,.035f,.063f},Alloy);
     auto* BrassTrim=Pool(Cube,{.52f,.32f,.16f},Alloy);
     auto* Display=Pool(Cube,{.14f,.22f,.25f},Lamp);
-    const TCHAR* Names[]={TEXT("BAY MARKET"),TEXT("KITE COFFEE"),TEXT("NORTH BANK"),TEXT("METRO 24"),
-        TEXT("EMBER"),TEXT("LUNA HOTEL"),TEXT("ATLAS"),TEXT("HALO MUSIC")};
+    const TCHAR* Names[]={TEXT("BAY BAKERY"),TEXT("PETAL HOUSE"),TEXT("NORTH BOOKS"),TEXT("LUNAR LAB"),
+        TEXT("EMBER CAKES"),TEXT("FERN & IVY"),TEXT("ATLAS BOOKS"),TEXT("HALO ELIXIRS")};
     for(double X : Streets)
     for(double S : {-1.,1.})
     for(int32 J=-6;J<=6;++J)
@@ -110,7 +196,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         auto Trim=[&](UInstancedStaticMeshComponent* Group,double Inset,double Y,double Z,FVector Size)
         { Add(Group,Wall+FVector(-S*Inset,Y,Z),Size); };
         Trim(Display,18,0,158,{9,1110,270});
-        Trim(Shade,22,0,320,{38,1140,75});
+        Trim(Shade,22,0,371,{42,1140,78});
         Trim(Neon[Index%4],47,0,353,{9,1134,5});
         Trim(Shade,72,0,273,{145,1138,14});
         Trim(Neon[Index%4],142,0,267,{7,1138,11});
@@ -124,12 +210,35 @@ void AHarborPilot::BuildDistrict(AActor* Host)
             Trim(Light,30,Side*342,234,{14,376,8});
             Trim(Neon[Index%4],33,Side*486,161,{10,31,88});
         }
+        const int32 Style=Index%4;
+        // Pitch each canvas band down to the scalloped edge.
+        for(int32 Band=-11;Band<=11;++Band)
+        {
+            auto* Fabric=Band%2?Cloth[Style]:Cream;
+            const double Y=Band*49.;
+            Fabric->AddInstance(FTransform(FRotator(S*13,0,0),Wall+FVector(-S*83,Y,302),
+                FVector(1.42,.49,.065)),true);
+            Trim(Fabric,152,Y,278,{6,49,18});
+        }
+        for(double End : {-1.,1.})
+        {
+            for(double Center : {233.,433.})
+            {
+                Trim(Cedar,39,End*Center,142,{14,201,205});
+                Window(Wall+FVector(-S*49,End*Center,142),S,Style);
+                Trim(BrassTrim,51,End*Center,45,{17,201,8});
+            }
+            Trim(Edge,78,End*116,230,{4,4,81});
+            Add(Lantern,Wall+FVector(-S*78,End*116,205),{33,33,52});
+            Trim(BrassTrim,78,End*116,231,{25,25,7});
+            Trim(Cream,42,End*548,156,{48,32,287});
+        }
         auto* Sign=NewObject<UTextRenderComponent>(Host);
         Sign->SetText(FText::FromString(Names[Index]));
         Sign->SetWorldSize(47.f);
         Sign->SetHorizontalAlignment(EHTA_Center);
         Sign->SetVerticalAlignment(EVRTA_TextCenter);
-        Sign->SetWorldLocationAndRotation(Wall+FVector(-S*47,0,316),FRotator(0,S>0?180:0,0));
+        Sign->SetWorldLocationAndRotation(Wall+FVector(-S*47,0,374),FRotator(0,S>0?180:0,0));
         Sign->SetCastShadow(false);
         Sign->RegisterComponent();
         if (X==3000 && FMath::Abs(J)<=3)
@@ -143,6 +252,16 @@ void AHarborPilot::BuildDistrict(AActor* Host)
             Bulb->SetCastShadows(false);
             Bulb->RegisterComponent();
         }
+    }
+    if (Artwork)
+    {
+        auto* Panes=NewObject<UProceduralMeshComponent>(Host);
+        Panes->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Panes->SetCastShadow(false);
+        Panes->RegisterComponent();
+        Panes->CreateMeshSection_LinearColor(0,WindowVertices,WindowIndices,TArray<FVector>(),WindowUV,
+            TArray<FLinearColor>(),TArray<FProcMeshTangent>(),false);
+        Panes->SetMaterial(0,Artwork);
     }
     // Sagging capture spirals on radial frames, anchored to neighbouring towers.
     for(int32 I=0;I<20;++I)
@@ -311,6 +430,23 @@ void AHarborPilot::AnimateDistrict(float Dt)
     }
     // Recycle a deterministic field around the camera in world space.
     const FVector Observer=GetActorLocation();
+    for(double X : Streets)
+    for(int32 Row=-5;Row<=5;Row+=2)
+    for(int32 K=-5;K<=5;++K)
+    {
+        const double Breeze=FMath::Sin(1.7*T+Row+.38*K);
+        const FVector LightPos(X+K*75.+Breeze*4,Row*2100.+420,Road+581+3.6*K*K);
+        Frames[AmberPart].Emplace(FRotator(10*Breeze,0,0),LightPos,FVector(.34,.34,.48));
+    }
+    // Drifting blossom petals. Fade their motion into the faster rain field.
+    for(int32 K=0;K<216;++K)
+    {
+        const double Phase=T*1.56+K*2.41;
+        const double X=Streets[K%3]+327*FMath::Sin(K*3.13)+129*FMath::Cos(Phase*.45);
+        const double Y=FMath::Fmod(1667.*K+T*82.+13800,27600.)-13800.+41*FMath::Sin(Phase);
+        const double Z=Road+520.-FMath::Fmod(K*213.+T*47.,504.)+5*FMath::Cos(Phase);
+        Frames[PetalPart].Emplace(FRotator(Phase*46,K*33,Phase*54),FVector(X,Y,Z),FVector(.108,.053,.013));
+    }
     if (bShowRain)
     {
         for(int32 K=0; K<540; ++K)
