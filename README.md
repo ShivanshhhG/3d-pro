@@ -6,7 +6,7 @@ A single-player PC adventure about an armoured pilot who reunites six allies acr
 
 ## Project status
 
-Initial Unreal Engine 5.9 C++ project with Blueprint support. It opens on the engine's empty Entry map. Gameplay, original assets and mission maps are still to come.
+Initial Unreal Engine 5.9 C++ project with Blueprint support. It opens on the engine's empty Entry map. The Harbour Run prototype spawns at play time.
 
 ## Windows setup
 
@@ -23,7 +23,7 @@ With Unreal Engine 5.9, Xcode and the Metal Toolchain installed, run `bash Start
 
 ## Harbour Run
 
-Close the editor before rebuilding. Press Play in the Entry map and click the viewport. The city spawns at runtime. The pilot and drone are block models. This course tests movement and aiming.
+Close the editor before rebuilding. Press Play in the Entry map and click the viewport. The city spawns at runtime. The pilot uses primitive armour parts and the target is an orange cube. This course tests movement and aiming.
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
@@ -40,3 +40,7 @@ Climb to the cyan ring, hit the orange cube and drop onto the mint pad by switch
 ### First art exercise
 
 Outside Play mode, use File > Save Current Level As to save a project copy under /Game/Maps/HarbourArt. Place a cube at X 0, Y -950, Z 200 with scale 1, 1, 4 as a rooftop antenna. Save and press Play to check the silhouette. The runtime course uses world coordinates, so leave the Player Start in place. Reopen HarbourArt manually after restarting. Entry remains the default map.
+
+### Direct play on macOS
+
+Quit Unreal Editor, then run `bash PlayMac.command` from the clone. This builds the editor module and launches a standalone session using the installed editor and the explicit Harbour mode. Keep Terminal open for log output. Quit with Command-Q. Use StartMac.command separately when editing maps.

@@ -4,6 +4,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
+#include "Subsystems/WorldSubsystem.h"
 #include "Harbor.generated.h"
 
 UCLASS()
@@ -36,4 +37,13 @@ class AHarborHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+};
+
+// Entry can supply its own game mode in Play In Editor.
+UCLASS()
+class UHarborStartup : public UWorldSubsystem
+{
+    GENERATED_BODY()
+public:
+    virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 };

@@ -10,4 +10,9 @@ if [[ ! -f "$build" || ! -d "$editor" ]]; then
     exit 1
 fi
 /bin/bash "$build" LastStandEditor Mac Development "-Project=$project" -WaitMutex
+if [[ "${1:-}" == "--play" ]]; then
+    exec "$editor/Contents/MacOS/UnrealEditor" "$project" \
+        '/Engine/Maps/Entry?game=/Script/LastStand.HarborMode' \
+        -game -windowed -ResX=1440 -ResY=900 -log -stdout
+fi
 open -n "$editor" --args "$project"
