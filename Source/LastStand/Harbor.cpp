@@ -14,6 +14,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Canvas.h"
+#include "Engine/Texture2D.h"
+#include "ImageUtils.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -678,6 +682,26 @@ void AHarborHUD::DrawHUD()
     const FLinearColor Aqua(.12f,1.f,.85f);
     if (PC->IsInputKeyDown(EKeys::M))
     {
+        if (!bCheckedMapFile)
+        {
+            bCheckedMapFile=true;
+            TArray<uint8> FileBytes;
+            const FString ArtPath=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("Maps/Zone6.original"));
+            if (FFileHelper::LoadFileToArray(FileBytes,*ArtPath) && !FileBytes.IsEmpty())
+                SatelliteMap=FImageUtils::ImportBufferAsTexture2D(FileBytes);
+        }
+        if (SatelliteMap && PC->WasInputKeyJustPressed(EKeys::N)) bShowLiveMap=!bShowLiveMap;
+        if (SatelliteMap && !bShowLiveMap)
+        {
+            const float ImageWidth=SatelliteMap->GetSizeX();
+            const float ImageHeight=SatelliteMap->GetSizeY();
+            const float Fit=FMath::Min(2.f*X/ImageWidth,2.f*Y/ImageHeight);
+            const float W=ImageWidth*Fit, H=ImageHeight*Fit;
+            DrawRect(FLinearColor::Black,0,0,X*2,Y*2);
+            DrawTexture(SatelliteMap.Get(),X-W*.5f,Y-H*.5f,W,H,0.f,0.f,1.f,1.f,
+                        FLinearColor::White,BLEND_Opaque);
+            return;
+        }
         const float Extent=FMath::Min(X,Y)*1.74f;
         const float ScaleMap=Extent/500000.f;
         auto MX=[&](double U){return X+float(U-165000.)*ScaleMap;};
@@ -745,7 +769,7 @@ void AHarborHUD::DrawHUD()
         Northing>123000?TEXT("North Heights"):East<33000 && Northing>33000?TEXT("Grand Park"):
         East>105000?TEXT("East Docks"):East<-26400?TEXT("West Beach"):TEXT("Midtown");
     DrawText(Exploring?DistrictName:Goals[Pilot->Stage],FLinearColor::White,36,60,nullptr,1.2f);
-    DrawText(TEXT("Hold M   Map      C   Suit"),Aqua,36,104);
+    DrawText(TEXT("Hold M   Map     N   Switch map     C   Suit"),Aqua,36,104);
     DrawText(TEXT("Hold LMB / E   Heat beam"),Aqua,36,124);
     DrawLine(X-7,Y,X+7,Y,Aqua,2);
     DrawLine(X,Y-7,X,Y+7,Aqua,2);

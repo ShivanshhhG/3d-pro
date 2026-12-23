@@ -90,3 +90,9 @@ The airport, launch pads, transit buildings and monuments are exterior prototype
 Follow the avenue north from the market into the park. Hold M to see the two winding roads. The hills use the same elevation function for the collision mesh, foliage and passing traffic. The city beyond the park retains its street grid. West Beach uses scanned sand.
 
 The four tree meshes and shared branch mask are checked in. Rebuild them with Python and Pillow via `python3 Tools/Woodland.py`. The high byte of each Wood mesh colour stores the leaf card corner, with zero reserved for bark.
+
+### Original Zone 6 map
+
+The Mac play launcher asks for a PNG or JPEG when there is no local map. Cancel to keep using the live map. A selection is copied unchanged to `Saved/Maps/Zone6.original`. Run `bash PlayMac.command --choose-map` to replace it.
+
+Hold M to view the full original artwork. While holding M, tap N to alternate between the image and live navigation. The selection lasts for the session. The artwork is a static reference. Only live navigation shows the player marker.

@@ -96,6 +96,11 @@ class AHarborHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<class UTexture2D> SatelliteMap;
+    bool bCheckedMapFile=false;
+    bool bShowLiveMap=false;
 };
 
 // Entry can supply its own game mode in Play In Editor.
