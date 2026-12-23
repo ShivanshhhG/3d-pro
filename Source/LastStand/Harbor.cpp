@@ -178,7 +178,8 @@ void AHarborPilot::BeginPlay()
             const int32 Style=Rng.RandRange(0,3);
             const double H = 365.*Rng.RandRange(6,26);
             const FVector Base(I*2000.,K*2100.,-2020);
-            const double Width = Rng.RandRange(1090,1580);
+            const bool Avenue = I==-2 || I==-1 || I==1 || I==2 || I==7 || I==8;
+            const double Width = Avenue ? 1110 : Rng.RandRange(1090,1580);
             const double Depth = Rng.RandRange(1170,1640);
             const FVector Top = Base+FVector(0,0,H);
             const FLinearColor Cladding[]={{.14f,.17f,.19f},{.36f,.29f,.22f},{.11f,.16f,.2f},{.26f,.28f,.3f}};
@@ -245,6 +246,7 @@ void AHarborPilot::BeginPlay()
         const double Angle=K*PI/16.;
         Detail(Ice,Beacon+FVector(0,680*FMath::Cos(Angle),680*FMath::Sin(Angle)),{45,50,50});
     }
+    BuildDistrict(Sky);
     Fill->RecaptureSky();
     Drone = Box(Target,{430,430,430},{1.f,.08f,.01f});
     ResetPilot();
@@ -268,6 +270,7 @@ FVector AHarborPilot::Objective() const
 void AHarborPilot::Tick(float Dt)
 {
     Super::Tick(Dt);
+    AnimateDistrict(Dt);
     auto* PC = Cast<APlayerController>(GetController());
     if (!PC) return;
     auto* Move = GetCharacterMovement();
@@ -285,7 +288,7 @@ void AHarborPilot::Tick(float Dt)
     const bool JumpNow = bJumpRequested;
     const bool ResetNow = bRetryRequested;
     bToggleRequested=bJumpRequested=bRetryRequested=false;
-    if (ResetNow || GetActorLocation().Z < -1850)
+    if (ResetNow || GetActorLocation().Z < -2070)
     {
         ResetPilot();
         return;

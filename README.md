@@ -54,3 +54,9 @@ Click the game window once. Hold W on the roof. MOVE INPUT should appear under t
 Hold C while standing still to face the camera. The normal chase view returns on release. The armour is a procedural interpretation of the supplied front view. Back plates and joint detailing are original.
 
 The Mac launcher runs the included Unreal Python material builder once, using the bundled Python editor plugin. It creates local assets under Content/HarborGenerated. The first run can take longer during shader compilation. If a material is missing the launcher reports incomplete setup and retries on the next launch. The editor project uses these generated materials locally. Build them before cooking on another platform.
+
+## Spider district
+
+From the start roof, fly 30 metres toward the first ring, then descend into the avenue and look left or right. Traffic runs in both directions. Pedestrians, riders and cars are animated scenery with no collision or driving interaction. The radial webs and spiders are decorative. The harbour water still triggers a retry. Hold C for the front view of the helmet adapted from the supplied reference.
+
+Street actors share instanced mesh batches. Their animation updates at most about 30 times per second, separately from the player's frame rate.

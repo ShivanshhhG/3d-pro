@@ -7,6 +7,8 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "Harbor.generated.h"
 
+class UInstancedStaticMeshComponent;
+
 UCLASS()
 class AHarborMode : public AGameModeBase
 {
@@ -32,6 +34,10 @@ private:
     void ResetPilot();
     void MakeSuit();
     void PoseSuit(float Delta);
+    void BuildDistrict(AActor* Host);
+    void AnimateDistrict(float Dt);
+    TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> StreetParts;
+    float StreetClock=0, StreetStep=0;
     void ToggleJets() { bToggleRequested = true; }
     void Retry() { bRetryRequested = true; }
     void Leap() { bJumpRequested = true; }

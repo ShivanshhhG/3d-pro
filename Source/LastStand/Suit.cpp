@@ -4,6 +4,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "DrawDebugHelpers.h"
 #include <initializer_list>
+#include "Engine/World.h"
 
 namespace
 {
@@ -70,6 +71,22 @@ void AHarborPilot::MakeSuit()
                 Face(Point(Cap,K+1-End),Point(Cap,K+End),Center,Center);
             }
         }
+        // Share normals across adjacent facets but retain bevels and panel seams.
+        const int32 Step=4*(int32(Profile.size())+1);
+        for(int32 K=0;K<Count;++K)
+        {
+            for(int32 Row=0;Row<int32(Profile.size())-1;++Row)
+            {
+                const int32 Left=K*Step+Row*4;
+                const int32 Right=((K+1)%Count)*Step+Row*4;
+                for(int32 Corner : {0,3})
+                {
+                    const int32 A=Left+(Corner==0?1:2), B=Right+Corner;
+                    const FVector Smooth=(Normals[A]+Normals[B]).GetSafeNormal();
+                    Normals[A]=Normals[B]=Smooth;
+                }
+            }
+        }
         Piece->CreateMeshSection_LinearColor(0,Vertices,Indices,Normals,UV,Colors,Tangents,false);
         if (Base)
         {
@@ -79,18 +96,27 @@ void AHarborPilot::MakeSuit()
         }
     };
     const FVector O=FVector::ZeroVector;
-    Spine=Joint(GetRootComponent(),{0,0,-6});
-    Shell(Spine,O,Ink,{{-10,10,14},{0,12,16},{17,10,13},{43,13,20},{55,8,10}});
+    Spine=Joint(GetRootComponent(),{0,0,1});
+    Shell(Spine,O,Ink,{{-10,10,14},{0,12,16},{17,10,12},{43,13,20},{55,8,10}});
     Shell(Spine,O,Wine,{{-12,9,12},{-3,13,17},{4,12,15}});
     for(int32 K=0;K<4;++K)
     {
-        const double W=14.+K*.7;
+        const double W=12.4+K*1.25;
         Shell(Spine,{0,0,6.+6*K},Wine,{{-4,11,W-1},{0,12,W},{2,12.7,W+.6},{3,11,W}});
     }
-    Shell(Spine,O,Wine,{{24,12,16},{29,14,19},{43,15,22},{49,13,19},{52,11,15}});
-    Shell(Spine,O,Ember,{{28,13,15},{32,16,19},{41,17,22},{45,16,22},{49,13,18},{51,11,12}});
+    Shell(Spine,O,Wine,{{19,11,14},{25,13,17},{29,14,19},{43,15,22},{49,13,19},{52,11,15}});
+    Shell(Spine,O,Ember,{{28,13,15},{32,16,19},{37,17,21.5},{41,17,22},{45,16,22},{49,13,18},{51,11,12}});
     Shell(Spine,O,Ink,{{50,9,10},{55,8,9}});
     Shell(Spine,O,Wine,{{51,8,9},{56,8,8},{59,7,7}});
+    for (double Side : {-1.,1.})
+    {
+        auto* Chest=Joint(Spine,{9,Side*9.4,39});
+        Chest->SetRelativeRotation(FRotator(0,0,-Side*18));
+        Shell(Chest,O,Ember,{{-9,3,5},{-6,6,8},{0,8,10},{5,7,10},{8,3,6}});
+        auto* Trap=Joint(Spine,{-2,Side*12,49});
+        Trap->SetRelativeRotation(FRotator(0,0,Side*21));
+        Shell(Trap,O,Wine,{{-5,9,12},{1,9,11},{4,5,9}});
+    }
     // Inverted trapezoid chest aperture and raised steel surround.
     Shell(Spine,{16,0,0},Silver,{{33,1,2},{41,2,6},{43,1,5}});
     Shell(Spine,{17.7,0,0},Arc,{{34,.6,1.8},{41,.8,5.1},{42,.6,4.5}});
@@ -98,18 +124,59 @@ void AHarborPilot::MakeSuit()
     for(int32 K=0; K<4; ++K)
         Shell(Spine,{-17,0,29.+K*4},Wine,{{0,1,2},{2,2,4},{3,1,4}});
     HeadJoint=Joint(Spine,{0,0,55});
-    Shell(HeadJoint,O,Wine,{{1,7,7,2},{6,10,9},{14,11,9.6},{19,10,9},{22,8,7},{23,5,5},{23.4,2,2}});
-    Shell(HeadJoint,{7,0,0},Gold,{{1,3,4,1},{4,4,5,1},{8,5,7},{13,5,8.6},{18,4,8},{21,2,6}});
-    Shell(HeadJoint,{8,0,0},Wine,{{16,3.9,1},{20,3,4.6},{22,1,5,-1}});
-    Shell(HeadJoint,{11,0,0},Ink,{{3.9,1.3,4},{4.5,1.4,4}});
+    Shell(HeadJoint,O,Wine,{{1,6,6,1},{4,8,7.4},{9,9.6,8.7},{15,9.8,8.5},{18,9.1,8},{20,7.9,7},{21.4,5.4,5},{22,2,2}});
+    // The photographed faceplate is bilateral. Coordinates run from the
+    // centre seam to the temple. Each strip follows the brow and cheek breaks.
+    auto Panel = [this,Base,Lamp](USceneComponent* Parent,FLinearColor Tint,
+        std::initializer_list<FVector> Lower,std::initializer_list<FVector> Upper)
+    {
+        check(Lower.size()==Upper.size());
+        auto* Part=NewObject<UProceduralMeshComponent>(this);
+        Part->SetupAttachment(Parent);
+        Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Part->SetCanEverAffectNavigation(false);
+        Part->RegisterComponent();
+        TArray<FVector> V,N;
+        TArray<int32> Tri;
+        for(double Side : {-1.,1.})
+        {
+            auto Mirror=[Side](FVector P){ P.Y*=Side; return P; };
+            for(int32 K=1;K<int32(Lower.size());++K)
+            {
+                const FVector A=Mirror(Lower.begin()[K-1]),B=Mirror(Lower.begin()[K]);
+                const FVector C=Mirror(Upper.begin()[K]),D=Mirror(Upper.begin()[K-1]);
+                const FVector Normal=(FVector::CrossProduct(B-A,D-A)*Side).GetSafeNormal();
+                const int32 J=V.Num();
+                for (const FVector& P : {A,B,C,D}) { V.Add(P); N.Add(Normal); }
+                if (Side>0) Tri.Append({J,J+2,J+1,J,J+3,J+2});
+                else Tri.Append({J,J+1,J+2,J,J+2,J+3});
+            }
+        }
+        Part->CreateMeshSection_LinearColor(0,V,Tri,N,TArray<FVector2D>(),TArray<FLinearColor>(),TArray<FProcMeshTangent>(),false);
+        if (Base)
+        {
+            auto* Paint=UMaterialInstanceDynamic::Create((Lamp && Tint.B>2.f)?Lamp:Base,Part);
+            Paint->SetVectorParameterValue(TEXT("Color"),Tint);
+            Part->SetMaterial(0,Paint);
+        }
+    };
+    // Crown cutout, bevel, recessed eye channels, cheek facets and separate jaw.
+    Panel(HeadJoint,Gold,{{11,0,11.3},{11,1.4,11.4},{9.5,5.8,11.8},{6,7.7,12.7}},
+        {{10.2,0,15.3},{10,1.4,15.6},{7.1,5.8,19.8},{4.5,7.7,17}});
+    Panel(HeadJoint,Ink,{{11.1,0,10.7},{11,1.4,10},{9.3,5.8,10.3},{5.8,7.7,11}},
+        {{11,0,11.3},{11,1.4,11.4},{9.5,5.8,11.8},{6,7.7,12.7}});
+    Panel(HeadJoint,Arc,{{11.2,1.5,10.55},{9.8,5.7,10.8},{8.4,6.5,11.4}},
+        {{11.2,1.5,11.1},{9.8,5.7,11.55},{8.4,6.5,11.8}});
+    Panel(HeadJoint,Gold,{{10,0,4.1},{10,2.8,4.1},{8.6,4.3,3.4},{5,7.3,7}},
+        {{11.1,0,10.7},{11,1.4,10},{9.3,5.8,10.3},{5.8,7.7,11}});
+    Panel(HeadJoint,Ink,{{9.9,0,3.7},{9.9,2.9,3.7},{8.5,4.3,3}},
+        {{10,0,4.1},{10,2.8,4.1},{8.6,4.3,3.4}});
+    Panel(HeadJoint,Gold,{{9,0,1},{9,2.9,1},{7.9,4.1,1.8}},
+        {{9.9,0,3.7},{9.9,2.9,3.7},{8.5,4.3,3}});
     for(int32 I=0;I<2;++I)
     {
         const double S=2.*I-1.;
-        auto* Eye=Joint(HeadJoint,{11.45,3.9*S,11.5});
-        Eye->SetRelativeRotation(FRotator(0,20*S,-9*S));
-        Shell(Eye,O,Ink,{{-1,.5,3.5},{0,1,4},{1,.6,3.4}});
-        Shell(Eye,{.82,0,0},Arc,{{-.48,.45,2.7},{.48,.4,3.2}});
-        Shell(HeadJoint,{0,S*9,0},Silver,{{7,2,1},{10,4,1},{14,3,1}});
+        Shell(HeadJoint,{0,S*8.2,0},Silver,{{7,2,1},{10,4,1},{14,3,1}});
         // Scapular plates follow the taper of the back.
         Shell(Spine,{-11,S*10,0},Wine,{{26,2,2},{35,6,7},{44,6,9},{50,2,6}});
         Shell(Spine,{-15,S*10,0},Ember,{{33,2,3},{43,3,7},{49,1,4}});
@@ -120,35 +187,35 @@ void AHarborPilot::MakeSuit()
         Shell(Rib,{-7,0,0},Ink,{{-12,2,1},{2,6,2},{14,5,2}});
         Shell(Rib,{-10,0,0},Silver,{{-9,1,1},{4,3,1.4},{11,2,1}});
         Shell(Rib,{9,0,0},Wine,{{-10,2,1},{5,5,2},{16,3,1}});
-        Shell(Spine,{0,S*14,0},Gold,{{5,3,1},{17,6,2},{24,6,2},{29,3,1}});
-        Arms[I]=Joint(Spine,{0,S*23,43});
+        Shell(Spine,{0,S*13,0},Gold,{{5,3,1},{13,4,1},{21,6,2},{29,3,1}});
+        Arms[I]=Joint(Spine,{0,S*22.5,42});
         Shell(Arms[I],O,Ink,{{-32,5,5},{-10,6,6},{5,6,6}});
-        Shell(Arms[I],O,Gold,{{-27,5.4,5},{-19,8,7},{-13,8,7},{-7,6,6}});
-        Shell(Arms[I],O,Silver,{{-11,9,8},{0,11,10},{6,8,7},{8,5,4}});
-        Shell(Arms[I],O,Gold,{{-10,9.5,8.6},{-3,11,10},{2,10.7,10},{6,9,8},{8,6,5}});
-        Shell(Arms[I],O,Wine,{{4,10,9},{7,8,7},{9,5,4},{9.5,3,2}});
-        Elbows[I]=Joint(Arms[I],{0,0,-31});
-        Shell(Elbows[I],O,Silver,{{-24,5,5},{-5,7,6},{1,6,6}});
-        Shell(Elbows[I],O,Wine,{{-23,5,5},{-19,6,6},{-9,8,7},{-4,8,7},{-1,6,6}});
+        Shell(Arms[I],O,Gold,{{-29,5.3,5},{-23,6.5,5.8,1},{-17,8,6.6,1},{-13,7.7,6.4},{-7,6,6}});
+        Shell(Arms[I],O,Silver,{{-10,7.8,7},{-4,9.7,8.6},{2,9,8.5},{6,7,6},{8,4,3}});
+        Shell(Arms[I],O,Gold,{{-10,7.9,7.4},{-7,9.4,8.5},{-3,10,9},{0,9.9,8.9},{3,9.3,8.1},{6,7.7,6.9},{8,5,4}});
+        Shell(Arms[I],O,Wine,{{4,9,8},{6,8,7},{7.5,6,5},{8.4,4,3},{8.6,2,1}});
+        Elbows[I]=Joint(Arms[I],{0,0,-32});
+        Shell(Elbows[I],O,Ink,{{-24,5,5},{-5,7,6},{1,6,6}});
+        Shell(Elbows[I],O,Wine,{{-23,5,4.6},{-19,5.8,5.2},{-11,7.8,6.7},{-6,8,7},{-3,7,6.5},{-1,6,6}});
         Shell(Elbows[I],{-4,0,0},Ember,{{-18,2,2},{-8,5,6},{-2,3,4}});
         Shell(Elbows[I],O,Gold,{{-22,5.5,5.5},{-21,6,6}});
         Palms[I]=Joint(Elbows[I],{0,0,-24});
         Shell(Palms[I],O,Wine,{{-11,4,3},{-8,6,4},{-3,6,4},{1,4,4}});
         for(int32 Digit=0;Digit<4;++Digit)
             Shell(Palms[I],{-3.+Digit*2,S*1,0},Ink,{{-13,1,1.3},{-9,1.2,3}});
-        Hips[I]=Joint(Spine,{0,S*9,-5});
-        Shell(Hips[I],O,Ink,{{-37,6,6},{-9,9,8},{1,8,8}});
-        Shell(Hips[I],O,Gold,{{-31,7,6},{-24,8,7},{-14,10,8.7},{-7,10,9},{-4,9,8}});
-        Shell(Hips[I],{-6,S*3,0},Silver,{{-30,2,1},{-18,4,2},{-8,3,3}});
-        Shell(Hips[I],{-8,S*3,0},Wine,{{-26,2,1},{-15,3,2},{-8,3,3}});
+        Hips[I]=Joint(Spine,{0,S*9.3,-5});
+        Shell(Hips[I],O,Ink,{{-41,6,6},{-9,9,8},{1,8,8}});
+        Shell(Hips[I],O,Gold,{{-37,6,5.7},{-32,7.7,6.7},{-26,9,7.4,1},{-18,10,8.4,1},{-14,10,8.7},{-7,10,9},{-4,9,8}});
+        Shell(Hips[I],{-6,S*3,0},Silver,{{-21,1,1},{-15,3,2},{-8,3,3}});
+        Shell(Hips[I],{-8,S*3,0},Wine,{{-19,1,1},{-14,3,3},{-8,3,3}});
         Shell(Hips[I],{0,S*5,0},Wine,{{-25,4,2},{-11,9,5},{-5,9,5},{1,6,4}});
         Shell(Hips[I],O,Wine,{{-10,10,9},{-5,11,9.5},{1,9,8}});
-        Knees[I]=Joint(Hips[I],{0,0,-36});
-        Shell(Knees[I],O,Ink,{{-33,6,6},{-7,8,7},{1,7,7}});
-        Shell(Knees[I],{5,0,0},Wine,{{-8,4,5},{0,6,7},{6,4,6}});
-        Shell(Knees[I],O,Wine,{{-33,6,5},{-25,7,6},{-14,10,8,-1},{-7,9,8},{-4,8,7}});
+        Knees[I]=Joint(Hips[I],{0,0,-40});
+        Shell(Knees[I],O,Ink,{{-37,5,5},{-7,8,7},{1,7,7}});
+        Shell(Knees[I],{5,0,0},Wine,{{-10,4,4},{-4,6,6},{1,6.7,7},{7,4,6},{9,2,4}});
+        Shell(Knees[I],O,Wine,{{-35,5.8,5},{-28,5.9,5.3},{-24,6.5,5.9},{-19,8.4,7,-1},{-13,9,7.6,-1},{-7,9,8},{-4,8,7}});
         Shell(Knees[I],{-7,0,0},Ember,{{-25,1,1},{-13,5,5},{-8,3,4}});
-        Boots[I]=Joint(Knees[I],{0,0,-33});
+        Boots[I]=Joint(Knees[I],{0,0,-36});
         Shell(Boots[I],O,Ink,{{-8,14,7,5},{-6,15,7,5}});
         Shell(Boots[I],O,Wine,{{-6,15,7,5},{-3,14,7,5},{1,9,6,2},{5,7,6}});
         Shell(Boots[I],O,Arc,{{-8.3,5,4},{-8,6,5}});
@@ -165,18 +232,20 @@ void AHarborPilot::PoseSuit(float Dt)
     Gait+=Dt*(6.f+Pace*6.f);
     Stride=FMath::FInterpTo(Stride,GetCharacterMovement()->IsMovingOnGround()?Pace:0.f,Dt,12.f);
     Lean=FMath::FInterpTo(Lean,Flying?FMath::Clamp(float(Local.X/1450.),0.f,1.f):0.f,Dt,5.f);
-    Spine->SetRelativeLocation(FVector(0,0,-6+Stride*(2*FMath::Abs(FMath::Sin(Gait))-2)));
-    Spine->SetRelativeRotation(FRotator(-68*Lean-7*Stride,0,Flying?Local.Y*.009:0));
-    HeadJoint->SetRelativeRotation(FRotator(54*Lean,0,0));
+    const float Breath=FMath::Sin(GetWorld()->GetTimeSeconds()*2.25f);
+    const float Sway=Stride*FMath::Sin(Gait);
+    Spine->SetRelativeLocation(FVector(0,1.8*Sway,1+.36*Breath+Stride*(3*FMath::Abs(FMath::Sin(Gait))-3)));
+    Spine->SetRelativeRotation(FRotator(-68*Lean-7*Stride-2,6*Sway,Flying?Local.Y*.009:2*Sway));
+    HeadJoint->SetRelativeRotation(FRotator(54*Lean+2+Breath,-6*Sway,0));
     for(int32 I=0;I<2;++I)
     {
         const float S=2*I-1;
         const float Swing=S*Stride*FMath::Sin(Gait);
         const bool Firing=I==1 && Cooldown>.06f;
-        Arms[I]->SetRelativeRotation(FRotator(Firing?80+68*Lean:-32*Swing-9,0,-S*(Flying?26:14)));
-        Elbows[I]->SetRelativeRotation(FRotator(Firing?10:14+Stride*30,0,0));
-        Hips[I]->SetRelativeRotation(FRotator(37*Swing+9*Stride+S*Lean*5,0,-S*3));
-        Knees[I]->SetRelativeRotation(FRotator(-FMath::Max(0.f,43*Swing)-6*Lean,0,0));
+        Arms[I]->SetRelativeRotation(FRotator(Firing?80+68*Lean:-32*Swing-11+Breath,0,-S*(Flying?24:10)));
+        Elbows[I]->SetRelativeRotation(FRotator(Firing?10:18+Stride*30,0,S*6));
+        Hips[I]->SetRelativeRotation(FRotator(37*Swing+9*Stride+S*Lean*5+3,S*5,-S*3));
+        Knees[I]->SetRelativeRotation(FRotator(-FMath::Max(0.f,43*Swing)-6*Lean-4,0,0));
         Boots[I]->SetRelativeRotation(FRotator(-24*Lean,0,0));
         if (Flying)
         {
