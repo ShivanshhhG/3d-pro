@@ -1,28 +1,40 @@
-// Glazed bays, masonry spandrels and recessed shop fronts.
+// Modern architectural skyscraper curtain-wall & aluminum cladding (ZERO brick textures!).
 float z=Coord.z+2020.;
 float plane=abs(Nrm.x)>.5?Coord.x:Coord.y;
 float along=abs(Nrm.x)>.5?Coord.y:Coord.x;
-float style=frac(sin(floor(plane*.1)*.173)*317.);
-float2 uv=float2(along/(style>.5?175.:233.),z/360.);
+float style=frac(sin(floor(plane*.08)*.173)*317.);
+float huePick=frac(sin(floor(plane*.05)*1.91+1.7)*143.);
+float2 uv=float2(along/(style>.5?168.:216.),z/360.);
 float2 bay=frac(uv);
 float2 room=floor(uv);
 float seed=frac(52.982*frac(dot(room,float2(.06711,.00584))));
 float3 ray=reflect(-ViewDir,Nrm);
-float3 stone=lerp(float3(.48,.195,.105),float3(.18,.25,.32),style);
-float3 brick=Texture2DSample(SurfaceTex,SurfaceTexSampler,float2(along,-z)/310.).rgb;
-stone=lerp(brick*1.7,stone,smoothstep(.36,.75,style));
-float3 glass=lerp(float3(.02,.054,.087),float3(.19,.42,.57),smoothstep(-.57,.42,ray.z));
-glass*=.65+.56*seed;
+float sky=smoothstep(-.45,.52,ray.z+.06*sin(along*.004));
+float sunGlint=pow(saturate(dot(ray,normalize(float3(-.52,-.48,.70)))),10.);
+
+// Sleek modern steel, anodized charcoal, champagne aluminum & cool architectural concrete palettes.
+float3 clad=lerp(float3(.16,.19,.23),float3(.54,.58,.62),huePick);
+if (huePick>.68) clad=lerp(float3(.66,.68,.71),float3(.74,.73,.70),style); // Bright limestone/concrete high-rise
+if (huePick<.24) clad=float3(.09,.12,.16);                                 // Anodized dark steel tower
+
+// Rich sky-reflecting tinted architectural glass (blue, teal, smoke-charcoal).
+float3 tintLow=lerp(float3(.018,.040,.068),float3(.025,.042,.056),huePick);
+float3 tintHi=lerp(float3(.22,.46,.66),float3(.32,.52,.64),style);
+float3 glass=lerp(tintLow,tintHi,sky)*(.74+.42*seed)+float3(.95,.84,.66)*sunGlint*.36;
+float blind=smoothstep(.82,.98,cos(bay.y*120.));
+if (seed>.80) glass=lerp(float3(.48,.63,.76),float3(1.,.74,.44),step(.88,seed))*(.80+.16*blind);
+
 float trim=min(bay.x,1.-bay.x);
-float blind=smoothstep(.83,.98,cos(bay.y*115.));
-if (seed>.79) glass=lerp(float3(.46,.61,.76),float3(1.,.55,.19),seed)*(.86+.13*blind);
 float3 pixel=glass;
-if (trim<.036 || abs(bay.y-.67)<.013) pixel=float3(.028,.04,.06);
-if (trim<.014 || bay.y<.06) pixel=float3(.29,.32,.34);
-if (trim<.042+.09*style || bay.y<.20) pixel=stone*(.78+.19*seed);
-if (z<400.) {
-    pixel=trim<.04?stone:glass*.7;
-    if (z>315.) pixel=lerp(float3(.025,.21,.23),float3(.59,.085,.054),style);
-    if (abs(z-320.)<5.) pixel=float3(1.,.69,.22);
+// Crisp slim mullions & horizontal spandrel bands (no heavy brick piers!).
+if (trim<.028 || abs(bay.y-.68)<.012) pixel=float3(.035,.045,.058);
+if (trim<.010 || bay.y<.05) pixel=float3(.42,.46,.50);
+if (trim<.036+.05*style || bay.y<.16) pixel=clad*(.84+.16*seed);
+// Ground-floor modern glazed lobby / storefront facade
+if (z<410.) {
+    pixel=trim<.035?clad*.82:glass*.76;
+    if (z>320.) pixel=float3(.10,.13,.17);
+    if (abs(z-325.)<5.) pixel=float3(.95,.76,.44);
 }
-return lerp(pixel,stone*.68,smoothstep(.19,.94,length(fwidth(uv))));
+float3 farAvg=lerp(clad*.78,tintHi*.52,.55);
+return lerp(pixel,farAvg,smoothstep(.22,.96,length(fwidth(uv))));

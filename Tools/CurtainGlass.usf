@@ -1,18 +1,20 @@
-// Scale-independent facade modules. Each storey is 365 cm high.
+// Scale-independent curtain-wall glass facade with rich sky & golden sun reflections.
 float u = abs(Nrm.x) > .5 ? Coord.y : Coord.x;
-float2 grid = float2(u/151., (Coord.z+1552.5)/365.);
+float2 grid = float2(u/156., (Coord.z+1552.5)/365.);
 float2 uv = frac(grid);
 float2 cell = floor(grid);
 float room = frac(52.982*frac(dot(cell,float2(.06711,.00584))));
 float3 ray = reflect(-ViewDir,Nrm);
-float sky = smoothstep(-.65,.54,ray.z+.08*sin(u*.005));
-float3 glass = lerp(float3(.015,.035,.066),float3(.12,.36,.52),sky)*(.67+.56*room);
+float sky = smoothstep(-.55,.52,ray.z+.06*sin(u*.004));
+float sun = pow(saturate(dot(ray,normalize(float3(-.52,-.48,.70)))),12.);
+float3 glass = lerp(float3(.016,.042,.078),float3(.20,.48,.68),sky)*(.72+.46*room);
+glass += float3(1.05,.88,.66)*sun*.52;
 float slat = smoothstep(.75,.94,cos(uv.y*136.));
-float blinds = step(uv.y,.31+room*.52);
-float band = pow(saturate(1.-abs(ray.z+.16*sin(ray.x*8.+ray.y*5.))),12.);
-glass += band*float3(.12,.19,.23);
-glass = lerp(glass,float3(.24,.34,.38)*(.54+.32*slat),blinds*step(.63,room));
+float blinds = step(uv.y,.30+room*.50);
+float band = pow(saturate(1.-abs(ray.z+.14*sin(ray.x*8.+ray.y*5.))),10.);
+glass += band*float3(.16,.24,.30);
+glass = lerp(glass,float3(.30,.40,.46)*(.58+.32*slat),blinds*step(.64,room));
 float frame = min(uv.x,1.-uv.x);
-if (frame<.023 || abs(uv.y-.68)<.009) glass=float3(.026,.044,.067);
-if (frame<.005) glass=float3(.32,.4,.44);
+if (frame<.022 || abs(uv.y-.68)<.009) glass=float3(.028,.045,.068);
+if (frame<.006) glass=float3(.42,.49,.54);
 return glass;

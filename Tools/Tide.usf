@@ -6,32 +6,44 @@ float depthCm = max(0.,OpaqueZ-WaterZ)*max(.015,slope);
 float2 p = WaterPos.xy*.01;
 float t = Seconds;
 float footprint = length(fwidth(p));
-float detail = 1.-smoothstep(.12,.84,footprint);
-float swell = sin(dot(p,float2(.77,.43))-t*1.12);
-float chop = sin(p.y*2.76+p.x*.66+swell*1.63+t*1.74);
-float ripple = sin(p.y*7.95-p.x*1.54+chop*1.95-t*2.58);
-float wave = .54*swell+.29*chop+.17*ripple*detail;
-float coast = 1.-smoothstep(36.,294.,depthCm);
-float shelf = 1.-smoothstep(218.,764.,depthCm);
-float day = smoothstep(.22,.53,abs(SunDir.z));
-float3 sea = lerp(float3(.009,.082,.25),float3(.014,.31,.54),shelf);
-sea = lerp(sea,float3(.035,.78,.72),coast);
-float bands = smoothstep(.09,.16,wave)+.74*smoothstep(.55,.64,wave);
-sea += float3(.022,.061,.071)*(bands-.37)*detail;
-float grazing = pow(1.-slope,3.);
-sea = lerp(sea,float3(.35,.72,.95),.68*grazing);
-sea *= lerp(float3(.23,.41,.54),float3(1.,1.,1.),day);
+float detail = 1.-smoothstep(.10,.88,footprint);
+float swell = sin(dot(p,float2(.77,.43))-t*1.18);
+float swell2 = sin(dot(p,float2(-.31,.89))+t*.82);
+float chop = sin(p.y*2.9+p.x*.74+swell*1.65+t*1.92);
+float ripple = sin(p.y*8.4-p.x*1.85+chop*1.95-t*2.75);
+float micro = sin(p.x*14.2+p.y*12.6+t*3.1)*detail;
+float wave = .42*swell+.20*swell2+.24*chop+.10*ripple*detail+.04*micro;
+float coast = 1.-smoothstep(42.,340.,depthCm);
+float shelf = 1.-smoothstep(240.,920.,depthCm);
+float day = smoothstep(.20,.52,abs(SunDir.z));
+// Deep sapphire-cobalt open ocean -> vibrant cerulean -> crystal turquoise shallows
+float3 sea = lerp(float3(.007,.072,.24),float3(.012,.30,.58),shelf);
+sea = lerp(sea,float3(.04,.82,.78),coast);
+// Subtle dynamic wave shading bands
+float bands = smoothstep(.07,.16,wave)+.72*smoothstep(.52,.63,wave);
+sea += float3(.028,.072,.088)*(bands-.36)*detail;
+// Realistic Fresnel sky reflection
+float grazing = pow(1.-slope,2.8);
+float3 skyRefl = lerp(float3(.14,.32,.52),float3(.48,.79,1.0),day);
+sea = lerp(sea,skyRefl,.76*grazing);
+sea *= lerp(float3(.26,.44,.58),float3(1.,1.,1.),day);
 
-// Keep the bright contact line, then peel off a thinner broken wavelet.
-// Displace in depth space, so every submerged object can generate surf.
-float lip = depthCm-(9.0+4.6*wave+2.6*chop);
-float foamAA = clamp(.46*fwidth(depthCm),.85,4.);
-float froth = 1.-smoothstep(-foamAA,1.6+foamAA,lip);
-float breakAt = 23.+9.*sin(t*1.57+swell+.29*chop)+5.*wave;
-float lace = 1.-smoothstep(1.,2.4+foamAA,abs(depthCm-breakAt));
-froth = max(froth,lace*smoothstep(-.56,-.01,chop+.47*ripple));
-float3 foam = lerp(float3(.55,.97,1.28),float3(1.8,2.07,2.05),day);
+// Crisp layered shoreline surf & broken curling wavelets
+float lip = depthCm-(10.0+5.2*wave+2.8*chop);
+float foamAA = clamp(.44*fwidth(depthCm),.85,4.);
+float froth = 1.-smoothstep(-foamAA,1.8+foamAA,lip);
+float breakAt = 26.+10.*sin(t*1.62+swell+.32*chop)+5.5*wave;
+float lace = 1.-smoothstep(1.0,2.7+foamAA,abs(depthCm-breakAt));
+float breakAt2 = 46.+8.*sin(t*1.18-swell2*1.4)+4.*chop;
+float lace2 = 1.-smoothstep(0.9,2.2+foamAA,abs(depthCm-breakAt2));
+froth = max(froth,lace*smoothstep(-.54,-.02,chop+.45*ripple));
+froth = max(froth,lace2*0.48*smoothstep(-.25,.35,swell2+ripple));
+float3 foam = lerp(float3(.62,1.0,1.32),float3(1.85,2.10,2.12),day);
 sea = lerp(sea,foam,froth);
-float glint = smoothstep(.73,.86,wave)*smoothstep(.20,.79,ripple)*detail;
-float reflection = saturate(dot(reflect(-eye,float3(0.,0.,1.)),SunDir.xyz));
-return sea+float3(1.,.94,.68)*glint*(.67+3.8*pow(reflection,19.))*(.36+.64*day);
+// Crisp dual sun glint sparkles across ripples
+float3 waveN = normalize(float3(-(cos(p.x*.77+p.y*.43-t*1.18)*.12+cos(p.y*2.9+p.x*.74+t*1.92)*.14)*detail,
+                                -(cos(p.y*.89-p.x*.31+t*.82)*.10+sin(p.y*8.4-p.x*1.85-t*2.75)*.08)*detail,1.));
+float glint = smoothstep(.68,.84,wave)*smoothstep(.16,.76,ripple)*detail;
+float reflection = saturate(dot(reflect(-eye,waveN),SunDir.xyz));
+float sunSpec = pow(reflection,42.)*4.8 + pow(reflection,9.)*0.42;
+return sea+float3(1.,.96,.78)*(glint*(.72+2.6*pow(reflection,18.))+sunSpec*0.45)*(.34+.66*day);

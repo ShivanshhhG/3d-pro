@@ -9,3 +9,5 @@ Saved/
 *.xcodeproj/
 *.xcworkspace/
 /Content/HarborGenerated/
+Tools/IRON.glb
+Tools/Mocap/

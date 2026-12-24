@@ -1,5 +1,7 @@
 #include "Harbor.h"
 #include "ProceduralMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "DrawDebugHelpers.h"
@@ -23,6 +25,49 @@ void AHarborPilot::MakeSuit()
         J->RegisterComponent();
         return J;
     };
+    if (auto* IronMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/HarborGenerated/IronMan/IRON/StaticMeshes/IRON.IRON")))
+    {
+        Spine = Joint(GetRootComponent(), {0, 0, 1});
+        auto* Body = NewObject<UStaticMeshComponent>(this);
+        Body->SetupAttachment(Spine);
+        Body->SetStaticMesh(IronMesh);
+        Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Body->SetCanEverAffectNavigation(false);
+        // Disable 605k-vert dynamic shadow pass; use a lightweight hidden capsule proxy below.
+        Body->SetCastShadow(false);
+        const FBox Bounds = IronMesh->GetBoundingBox();
+        const FVector Size = Bounds.GetSize();
+        const double Height = FMath::Max(Size.Z, 1.0);
+        const double Scale = 174.0 / Height;
+        const FVector Center = Bounds.GetCenter();
+        // Orient the imported GLB upright and facing +X with feet resting at capsule base (Z = -88).
+        const double YawOffset = Size.X > Size.Y ? -90.0 : 0.0;
+        const FRotator MeshRot(0.0, YawOffset, 0.0);
+        const FVector Offset = MeshRot.RotateVector(FVector(-Center.X, -Center.Y, -Bounds.Min.Z) * Scale) + FVector(0.0, 0.0, -88.0);
+        Body->SetRelativeLocationAndRotation(Offset, MeshRot);
+        Body->SetRelativeScale3D(FVector(Scale));
+        Body->RegisterComponent();
+        if (UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+        {
+            auto* ShadowProxy = NewObject<UStaticMeshComponent>(this);
+            ShadowProxy->SetupAttachment(Spine);
+            ShadowProxy->SetStaticMesh(Cyl);
+            ShadowProxy->SetRelativeLocation(FVector(0.0, 0.0, -4.0));
+            ShadowProxy->SetRelativeScale3D(FVector(0.46, 0.34, 1.65));
+            ShadowProxy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            ShadowProxy->SetCanEverAffectNavigation(false);
+            ShadowProxy->SetHiddenInGame(true);
+            ShadowProxy->SetCastShadow(true);
+            ShadowProxy->SetCastHiddenShadow(true);
+            ShadowProxy->RegisterComponent();
+        }
+        // Anchor both palm and boot sockets tightly behind the gauntlets/boots.
+        Palms[0] = Joint(Spine, {-2, -24, 8});
+        Palms[1] = Joint(Spine, {26, 20, 14});
+        Boots[0] = Joint(Spine, {-4, -11, -82});
+        Boots[1] = Joint(Spine, {-4, 11, -82});
+        return;
+    }
     auto* Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Alloy.Alloy"));
     if (!Base) Base=LoadObject<UMaterialInterface>(nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
     auto* Lamp=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Lamp.Lamp"));
@@ -228,20 +273,45 @@ void AHarborPilot::PoseSuit(float Dt)
     if (!Spine) return;
     const FVector Local=GetActorTransform().InverseTransformVectorNoScale(GetVelocity());
     const bool Flying=GetCharacterMovement()->IsFlying();
-    const float Pace=FMath::Clamp(float(Local.Size2D()/430.),0.f,1.f);
-    Gait+=Dt*(6.f+Pace*6.f);
-    Stride=FMath::FInterpTo(Stride,GetCharacterMovement()->IsMovingOnGround()?Pace:0.f,Dt,12.f);
-    Lean=FMath::FInterpTo(Lean,Flying?FMath::Clamp(float(Local.X/1450.),0.f,1.f):0.f,Dt,5.f);
+    const bool OnGround=GetCharacterMovement()->IsMovingOnGround();
+    const float Speed2D=float(Local.Size2D());
+    const float Pace=FMath::Clamp(Speed2D/430.f,0.f,1.f);
+    const float RunBlend=OnGround?FMath::Clamp((Speed2D-420.f)/420.f,0.f,1.f):0.f;
+    // Faster cadence while sprinting/running, calm steady stride while walking.
+    Gait+=Dt*(5.5f+Pace*5.5f+RunBlend*5.0f);
+    Stride=FMath::FInterpTo(Stride,OnGround?Pace:0.f,Dt,12.f);
+    Lean=FMath::FInterpTo(Lean,Flying?FMath::Clamp(float(Local.X/1150.),0.f,1.f):0.f,Dt,5.5f);
     const float Time=GetWorld()->GetTimeSeconds();
-    const float Breath=FMath::Sin(Time*2.25f);
+    const float Breath=FMath::Sin(Time*2.3f);
     const float Sway=Stride*FMath::Sin(Gait);
+    const float StepBounce=Stride*(4.2f+4.8f*RunBlend)*FMath::Abs(FMath::Sin(Gait));
     const float Hover=Flying?1.f-Lean:0.f;
-    BankAngle=FMath::FInterpTo(BankAngle,Flying?FMath::Clamp(float(Local.Y*.018),-32.f,32.f):0.f,Dt,5.f);
-    AimBlend=FMath::FInterpTo(AimBlend,bHeating?1.f:0.f,Dt,15.f);
+    const float GroundBank=OnGround?FMath::Clamp(float(-Local.Y*.018f),-14.f,14.f):0.f;
+    BankAngle=FMath::FInterpTo(BankAngle,Flying?FMath::Clamp(float(Local.Y*.022),-36.f,36.f):GroundBank,Dt,6.f);
+    AimBlend=FMath::FInterpTo(AimBlend,bHeating?1.f:0.f,Dt,16.f);
+    // Firing recoil and braced stance vibration.
+    const float FireRecoil=AimBlend*(4.5f+1.4f*FMath::Sin(Time*52.f));
+    const float FireTwist=AimBlend*(-11.f+1.2f*FMath::Cos(Time*47.f));
     const float Dive=Lean*(73.f-.42f*float(FRotator::NormalizeAxis(GetControlRotation().Pitch)));
-    Spine->SetRelativeLocation(FVector(0,2*Sway,1+.48*Breath+Hover*3*Breath-Stride*3*FMath::Square(FMath::Cos(Gait))));
-    Spine->SetRelativeRotation(FRotator(-Dive-8*Stride-2,9*Sway,BankAngle+3*Sway));
-    HeadJoint->SetRelativeRotation(FRotator(57*Lean+2+Breath,-8*Sway,-BankAngle*.6));
+    const float ForwardLean=Flying?Dive:(bSwimming?(12.f+26.f*Pace):(7.5f*Stride+12.f*RunBlend));
+    const float RecoilShift=AimBlend*(-4.5f-0.8f*FMath::Sin(Time*52.f));
+    const float SwimBob=bSwimming?(5.f*FMath::Sin(Time*2.8f)+Pace*3.f*FMath::Cos(Time*6.f)):0.f;
+    Spine->SetRelativeLocation(FVector(RecoilShift,2.8f*Sway,1.f+.55f*Breath+Hover*3.2f*Breath+StepBounce+SwimBob-Stride*2.2f));
+    Spine->SetRelativeRotation(FRotator(-ForwardLean+FireRecoil-1.5f,
+        (8.f+5.f*RunBlend)*Sway+FireTwist,
+        BankAngle+(3.5f+3.f*RunBlend)*Sway));
+    // Shift palm sockets into firing vs. swept-back flight boost position for the static Iron Man mesh.
+    if (!HeadJoint && Palms[0] && Palms[1])
+    {
+        const float HandBack=FMath::Lerp(0.f,-14.f,Lean);
+        const float HandPitch=FMath::Lerp(0.f,8.f,AimBlend);
+        Palms[0]->SetRelativeLocation(FVector(-2.f+HandBack-3.f*Sway,-24.f,8.f+4.f*RunBlend));
+        Palms[1]->SetRelativeLocation(FVector(FMath::Lerp(-2.f+HandBack+3.f*Sway,28.f,AimBlend),
+            FMath::Lerp(24.f,18.f,AimBlend),
+            8.f+HandPitch+4.f*RunBlend));
+    }
+    if (!HeadJoint) return;
+    HeadJoint->SetRelativeRotation(FRotator(57*Lean+2+Breath-FireRecoil*.6f,-8*Sway-FireTwist*.5f,-BankAngle*.6));
     for(int32 I=0;I<2;++I)
     {
         const float S=2*I-1;

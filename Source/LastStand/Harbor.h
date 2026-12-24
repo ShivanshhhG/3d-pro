@@ -10,6 +10,7 @@
 class UInstancedStaticMeshComponent;
 class UDirectionalLightComponent;
 class UExponentialHeightFogComponent;
+class UPointLightComponent;
 class USkyLightComponent;
 class USpotLightComponent;
 class UStaticMeshComponent;
@@ -26,9 +27,10 @@ struct FStreetParticipant
 {
     FVector Ground=FVector::ZeroVector;
     FVector Half=FVector::ZeroVector;
-    double Yaw=0, Distance=0;
+    FVector KnockVel=FVector::ZeroVector;
+    double Yaw=0, Distance=0, FallPitch=0, FallRoll=0, FallSpin=0, FallFloorZ=-2020.;
     float Life=100, PanicUntil=0, StopUntil=0, FellAt=0;
-    bool Person=false, Bike=false, Parked=false;
+    bool Person=false, Bike=false, Parked=false, bKnockInit=false;
 };
 
 struct FStreetBurst
@@ -57,7 +59,7 @@ private:
     double DriveSpeed=0;
     bool Chauffeur=false;
     FString StreetPrompt;
-    void HurtStreet(int32 Id, float Amount);
+    void HurtStreet(int32 Id, float Amount, const FVector& Impulse = FVector::ZeroVector);
     bool StreetRay(FVector Eye, FVector Direction, float Dt);
     bool RideInput(APlayerController* PC,float Dt);
     TWeakObjectPtr<AActor> Drone;
@@ -77,6 +79,7 @@ private:
     TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> EffectParts;
     TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> StreetParts;
     bool bDetailedTraffic=false;
+    bool bSwimming=false;
     bool bShowRain=false;
     bool bStorm=false;
     void SetStreetLight(bool StormEnabled);
@@ -85,6 +88,18 @@ private:
     TWeakObjectPtr<UExponentialHeightFogComponent> Haze;
     TWeakObjectPtr<USkyLightComponent> StreetSky;
     TWeakObjectPtr<UStaticMeshComponent> SkyDome;
+    TWeakObjectPtr<UPointLightComponent> SuitGlow;
+    bool bGlbCarCached[4]{};
+    FQuat GlbCarRot[4]{FQuat::Identity,FQuat::Identity,FQuat::Identity,FQuat::Identity};
+    FVector GlbCarOffset[4]{FVector::ZeroVector,FVector::ZeroVector,FVector::ZeroVector,FVector::ZeroVector};
+    double GlbCarScale[4]{1.,1.,1.,1.};
+    double GlbHalfW[4]{63.,63.,63.,63.};
+    double GlbFrontY[4]{215.,215.,220.,215.};
+    double GlbLightZ[4]{62.,62.,68.,62.};
+    bool bGlbHumanCached[3]{};
+    FQuat GlbHumanRot[3]{FQuat::Identity,FQuat::Identity,FQuat::Identity};
+    FVector GlbHumanOffset[3]{FVector::ZeroVector,FVector::ZeroVector,FVector::ZeroVector};
+    double GlbHumanScale[3]{1.,1.,1.};
     float StreetClock=0, StreetStep=0;
     void ToggleJets() { bToggleRequested = true; }
     void Retry() { bRetryRequested = true; }

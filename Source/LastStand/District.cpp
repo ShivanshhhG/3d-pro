@@ -19,7 +19,7 @@ enum EStreetPart
     Asphalt, Ivory, Ochre, Cherry, Denim, Rubber, Skin, Coat, Pearl, Tail, Silk, ShellBlack,
     CarStart, WalkerStart=CarStart+4, SleeveStart=WalkerStart+4, ArmStart=SleeveStart+4,
     JeansPart=ArmStart+4, ShinPart, ShoePart, BikeStart, RainPart=BikeStart+3, PetalPart,
-    AmberPart, BannerPart, HemPart, RimPart, WreckStart, WreckCycle=WreckStart+4, CountParts
+    AmberPart, GreenSignalPart, BannerPart, HemPart, RimPart, WreckStart, WreckCycle=WreckStart+4, CountParts
 };
 enum EHarborEffect { RibbonFX, GateFX, WaveFX, SparkFX, FlameFX, SmokeFX, EffectCount };
 
@@ -75,7 +75,7 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     auto* Ball=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Sphere.Sphere"));
     auto* Tube=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
     auto* CityTint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CityTint.CityTint"));
-    auto Pool=[&](UStaticMesh* Mesh,FLinearColor Tint,UMaterialInterface* Finish)
+    auto Pool=[&](UStaticMesh* Mesh,FLinearColor Tint,UMaterialInterface* Finish,bool KeepOriginalMaterial=false)
     {
         auto* Parts=NewObject<UInstancedStaticMeshComponent>(Host);
         Parts->SetMobility(EComponentMobility::Movable);
@@ -85,9 +85,12 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         Parts->SetCastShadow(Finish!=Lamp);
         if (Finish==Lamp) Parts->SetReceivesDecals(false);
         Parts->RegisterComponent();
-        if (Finish || CityTint) Parts->SetMaterial(0,Finish?Finish:CityTint);
-        if (auto* Paint=Parts->CreateDynamicMaterialInstance(0))
-            Paint->SetVectorParameterValue(TEXT("Color"),Tint);
+        if (!KeepOriginalMaterial)
+        {
+            if (Finish || CityTint) Parts->SetMaterial(0,Finish?Finish:CityTint);
+            if (auto* Paint=Parts->CreateDynamicMaterialInstance(0))
+                Paint->SetVectorParameterValue(TEXT("Color"),Tint);
+        }
         return Parts;
     };
     const FLinearColor Colors[]={
@@ -101,7 +104,68 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     auto* Paint=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CrowdPaint.CrowdPaint"));
     auto* Lacquer=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/Lacquer.Lacquer"));
     TArray<UStaticMesh*> Models;
-    for (const TCHAR* Prefix : {TEXT("Motor"),TEXT("Walker"),TEXT("Sleeve"),TEXT("Arm")})
+    bool bGlbCar[4]={false,false,false,false};
+    const TCHAR* CarPaths[]={
+        TEXT("/Game/HarborGenerated/Cars/SP0/SP0/StaticMeshes/SP0.SP0"),
+        TEXT("/Game/HarborGenerated/Cars/SP1/SP1/StaticMeshes/SP1.SP1"),
+        TEXT("/Game/HarborGenerated/Cars/VAN/VAN/StaticMeshes/VAN.VAN"),
+        TEXT("/Game/HarborGenerated/Cars/SP3/SP3/StaticMeshes/SP3.SP3")
+    };
+    for (int32 J=0;J<4;++J)
+    {
+        UStaticMesh* CarMesh = CarPaths[J] ? LoadObject<UStaticMesh>(nullptr, CarPaths[J]) : nullptr;
+        if (CarMesh)
+        {
+            bGlbCar[J]=true;
+            // Cache GLB car bounds & local transforms once so AnimateDistrict does zero heap lookups.
+            const FBox B=CarMesh->GetBoundingBox();
+            const FVector Sz=B.GetSize();
+            const double Scale=(J==2?455.0:445.0)/FMath::Max(FMath::Max(Sz.X,Sz.Y),1.0);
+            const FQuat Rot=FRotator(0.0,Sz.X>Sz.Y?90.0:0.0,0.0).Quaternion();
+            const FVector Offset=Rot.RotateVector(FVector(-B.GetCenter().X,-B.GetCenter().Y,-B.Min.Z)*Scale)+FVector(0.,0.,2.5);
+            const FVector ScaledSz=Rot.RotateVector(Sz*Scale).GetAbs();
+            bGlbCarCached[J]=true;
+            GlbCarRot[J]=Rot;
+            GlbCarOffset[J]=Offset;
+            GlbCarScale[J]=Scale;
+            GlbHalfW[J]=FMath::Max(ScaledSz.X*0.34,48.);
+            GlbFrontY[J]=ScaledSz.Y*0.485;
+            GlbLightZ[J]=FMath::Clamp(ScaledSz.Z*0.40,42.,78.);
+        }
+        else CarMesh=ReadStreetMesh(FString::Printf(TEXT("Motor%d"),J),Paint);
+        Models.Add(CarMesh);
+    }
+    const TCHAR* HumanPaths[]={
+        TEXT("/Game/HarborGenerated/Humans/MAN1/MAN1/StaticMeshes/MAN1.MAN1"),
+        TEXT("/Game/HarborGenerated/Humans/MAN2/MAN2/StaticMeshes/MAN2.MAN2"),
+        TEXT("/Game/HarborGenerated/Humans/MAN3/MAN3/StaticMeshes/MAN3.MAN3")
+    };
+    bool bGlbWalker[4]={false,false,false,false};
+    for (int32 J=0; J<4; ++J)
+    {
+        const int32 HIdx=J%3;
+        UStaticMesh* HMesh=LoadObject<UStaticMesh>(nullptr,HumanPaths[HIdx]);
+        if (HMesh)
+        {
+            bGlbWalker[J]=true;
+            if (!bGlbHumanCached[HIdx])
+            {
+                const FBox B=HMesh->GetBoundingBox();
+                const FVector Sz=B.GetSize();
+                const double Scale=176.0/FMath::Max(Sz.Z,1.0);
+                // Center bottom of feet precisely at Z=0; keep original orientation upright
+                const FQuat Rot=FQuat::Identity;
+                const FVector Offset=Rot.RotateVector(FVector(-B.GetCenter().X,-B.GetCenter().Y,-B.Min.Z)*Scale);
+                bGlbHumanCached[HIdx]=true;
+                GlbHumanRot[HIdx]=Rot;
+                GlbHumanOffset[HIdx]=Offset;
+                GlbHumanScale[HIdx]=Scale;
+            }
+            Models.Add(HMesh);
+        }
+        else Models.Add(ReadStreetMesh(FString::Printf(TEXT("Walker%d"),J),Paint));
+    }
+    for (const TCHAR* Prefix : {TEXT("Sleeve"),TEXT("Arm")})
         for (int32 J=0;J<4;++J)
             Models.Add(ReadStreetMesh(FString::Printf(TEXT("%s%d"),Prefix,J),Paint));
     Models.Add(ReadStreetMesh(TEXT("Jeans"),Paint));
@@ -111,15 +175,33 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         Models.Add(ReadStreetMesh(FString::Printf(TEXT("Cycle%d"),K),Paint));
     bDetailedTraffic=!Models.Contains(nullptr);
     UE_LOG(LogTemp,Display,TEXT("District custom meshes active: %d"),int32(bDetailedTraffic));
-    for (auto* Model:Models)
+    for (int32 Idx=0; Idx<Models.Num(); ++Idx)
     {
-        auto* Part=Pool(Model?Model:Cube,FLinearColor::White,nullptr);
-        if (Model) Part->SetMaterial(0,StreetParts.Num()<WalkerStart && Lacquer?Lacquer:Paint);
+        UStaticMesh* Model=Models[Idx];
+        const bool bKeepCar=Model && Idx<4 && bGlbCar[Idx];
+        const bool bKeepHuman=Model && Idx>=4 && Idx<8 && bGlbWalker[Idx-4];
+        const bool bKeep=bKeepCar || bKeepHuman;
+        auto* Part=Pool(Model?Model:Cube,FLinearColor::White,nullptr,bKeep);
+        if (bKeepCar)
+        {
+            // Keep high-poly GLB traffic visible far down the elevated highway (zero disappearing pop!).
+            Part->SetCastShadow(false);
+            Part->SetCullDistances(24000,32000);
+        }
+        else if (bKeepHuman)
+        {
+            // Keep uploaded human GLBs exact with original 4K PBR textures & smart distance culling.
+            Part->SetCastShadow(false);
+            Part->SetCullDistances(6500,11500);
+        }
+        else if (Model)
+            Part->SetMaterial(0,StreetParts.Num()<WalkerStart && Lacquer?Lacquer:Paint);
         StreetParts.Emplace(Part);
     }
     StreetParts.Emplace(Pool(Cube,{.22f,.32f,.39f},Lamp));
     StreetParts.Emplace(Pool(Ball,{1.46f,.44f,.58f},Lamp));
     StreetParts.Emplace(Pool(Ball,{3.1f,1.17f,.34f},Lamp));
+    StreetParts.Emplace(Pool(Ball,{0.18f,2.6f,0.85f},Lamp));
     StreetParts.Emplace(Pool(Cube,{.015f,.26f,.32f},nullptr));
     StreetParts.Emplace(Pool(Cube,{.96f,.58f,.13f},Alloy));
     auto* RimMesh=ReadStreetMesh(TEXT("RoadWheel"),Paint);
@@ -128,7 +210,12 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     // to a solid box. The fallen bike uses the frame without its rider.
     const FLinearColor Scorched(.046f,.036f,.049f);
     for (int32 I=0;I<4;++I)
-        StreetParts.Emplace(Pool(Models[I],Scorched,Alloy));
+    {
+        auto* Wreck=Pool(Models[I],Scorched,Alloy);
+        Wreck->SetCastShadow(false);
+        Wreck->SetCullDistances(10000,15000);
+        StreetParts.Emplace(Wreck);
+    }
     StreetParts.Emplace(Pool(ReadStreetMesh(TEXT("CycleFrame"),Paint),Scorched,Alloy));
     check(StreetParts.Num()==CountParts);
     const TCHAR* EffectNames[]={TEXT("HeatRibbon"),TEXT("EnergyGate"),TEXT("Shockwave"),
@@ -174,7 +261,6 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     }
     auto* Web=Pool(Cube,{.46f,.66f,.72f},Lamp);
     auto* Curb=Pool(Cube,{.29f,.32f,.34f},nullptr);
-    auto* Stripe=Pool(Cube,{.89f,.81f,.59f},nullptr);
     auto* Light=Pool(Cube,{2.2f,1.32f,.54f},Lamp);
     auto Add=[](UInstancedStaticMeshComponent* Group,FVector P,FVector Size)
     { Group->AddInstance(FTransform(FQuat::Identity,P,Size*.01),true); };
@@ -183,14 +269,11 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         for(double S : {-1.,1.})
         {
             Add(Curb,{X+S*882,0,Road+5},{324,27700,10});
-            Add(Stripe,{X+S*706,0,Road+2},{7,27600,2});
             for(int32 J=-6;J<=6;++J)
             {
                 const FVector Base(X+S*746,J*2100.,Road);
                 Add(Curb,Base+FVector(0,0,220),{8,8,440});
                 Add(Light,Base+FVector(-S*40,0,442),{90,18,7});
-                for(int32 Z=0;Z<4;++Z)
-                    Add(Stripe,Base+FVector(-S*386,530.*Z,2),{9,178,2});
             }
         }
     }
@@ -273,9 +356,6 @@ void AHarborPilot::BuildDistrict(AActor* Host)
                 Add(Cedar,Anchor-FVector(0,0,22),{23,23,5});
             }
         }
-        for (int32 J=-5;J<=5;J+=2)
-            for(int32 Bar=-12;Bar<=12;++Bar)
-                Add(Stripe,{X+Bar*58.,J*2100.+1050,Road+3},{32,277,2});
         for(double S : {-1.,1.})
         {
             for(int32 Step=-115;Step<=115;++Step)
@@ -306,7 +386,8 @@ void AHarborPilot::BuildDistrict(AActor* Host)
     UInstancedStaticMeshComponent* Neon[] = { Pool(Cube,{.03f,1.7f,1.5f},Lamp),Pool(Cube,{2.5f,.18f,.46f},Lamp),
         Pool(Cube,{2.2f,.93f,.12f},Lamp),Pool(Cube,{.36f,.41f,2.2f},Lamp) };
     auto* Shade=Pool(Cube,{.022f,.035f,.063f},Alloy);
-    auto* Display=Pool(Cube,{.14f,.22f,.25f},Lamp);
+    auto* ShopGlass=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HarborGenerated/CityGlass.CityGlass"));
+    auto* Display=Pool(Cube,{.03f,.05f,.07f},ShopGlass?ShopGlass:Alloy);
     const TCHAR* Names[]={TEXT("BAY BAKERY"),TEXT("PETAL HOUSE"),TEXT("NORTH BOOKS"),TEXT("LUNAR LAB"),
         TEXT("EMBER CAKES"),TEXT("FERN & IVY"),TEXT("ATLAS BOOKS"),TEXT("HALO ELIXIRS")};
     for(double X : Streets)
@@ -318,7 +399,8 @@ void AHarborPilot::BuildDistrict(AActor* Host)
         const FVector Wall(X+S*1045,J*2100.,Road);
         auto Trim=[&](UInstancedStaticMeshComponent* Group,double Inset,double Y,double Z,FVector Size)
         { Add(Group,Wall+FVector(-S*Inset,Y,Z),Size); };
-        Trim(Display,18,0,158,{9,1110,270});
+        // Keep ground-floor glazing recessed behind the painted shop artwork instead of covering it.
+        Trim(Display,10,0,158,{6,1110,270});
         Trim(Shade,22,0,371,{42,1140,78});
         Trim(Neon[Index%4],47,0,353,{9,1134,5});
 
@@ -469,7 +551,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
     const FVector Focus=GetActorLocation();
     constexpr int32 Legacy=UE_ARRAY_COUNT(Streets);
     constexpr int32 Routes=Legacy+3+5;
-    Crowd.SetNum(Legacy*80+(Routes-Legacy)*40);
+    Crowd.SetNum(Legacy*60+(Routes-Legacy)*30);
     int32 Slot=0;
     const double T=StreetClock;
     TArray<FTransform> Frames[CountParts];
@@ -485,12 +567,18 @@ void AHarborPilot::AnimateDistrict(float Dt)
         const double AnchorCm=AcrossTown?Focus.X:Focus.Y;
         auto InBounds=[&](double AlongCm)
         {
-            if (LocalRoute) return true;
-            if (!ZoneSix::RoadAllowed(AcrossTown?AlongCm:X,AcrossTown?X:AlongCm)) return false;
-            if (AcrossTown) return FMath::Abs(GridId)<=26 && AlongCm<=MetroGrid::Avenue(24) &&
-                AlongCm>=(GridId==0?-26000.:MetroGrid::Avenue(-3));
-            return GridId>=-3 && GridId<=24 && FMath::Abs(AlongCm)<=MetroGrid::Edge &&
-                (GridId>=3 || FMath::Abs(AlongCm)>=14000.);
+            if (LocalRoute)
+                return FMath::Abs(AlongCm)<=15200. && X>-21000. && X<ZoneSix::WestBank;
+            const double WX=AcrossTown?AlongCm:X;
+            const double WY=AcrossTown?X:AlongCm;
+            // Keep street traffic strictly inside connected paved city avenues (never ending at the beach or ocean!).
+            if (WX<MetroGrid::Avenue(0) || WX>MetroGrid::Avenue(19) || FMath::Abs(WY)>215000.) return false;
+            if (GrandPark::Inside(WX,WY)) return false;
+            if (!ZoneSix::RoadAllowed(WX,WY)) return false;
+            if (AcrossTown) return FMath::Abs(GridId)<=22 && AlongCm<=MetroGrid::Avenue(19) && AlongCm>=MetroGrid::Avenue(0);
+            // Elevated Perimeter Ring Highway (EmitFlyCar) owns AVE 02 (GridId==1) & AVE 13 (GridId==12) cleanly!
+            if (GridId==1 || GridId==12) return false;
+            return GridId>=0 && GridId<=19 && FMath::Abs(AlongCm)<=215000.;
         };
         auto OnRoute=[&](double Offset,double AlongCm,double Z)
         {
@@ -506,7 +594,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
             return RoutePoint;
         };
         for(int32 Lane=0;Lane<(LocalRoute?2:1);++Lane)
-        for(int32 J=0; J<11; ++J)
+        for(int32 J=0; J<6; ++J)
         {
             const bool Bike=J%4==1;
             auto& Vehicle=Crowd[Slot++];
@@ -539,18 +627,16 @@ void AHarborPilot::AnimateDistrict(float Dt)
                     }
                 }
                 Vehicle.Distance+=Advance;
-                const double Y=Sign*(FMath::Fmod(Vehicle.Distance+J*2390.+X+26000.+Lane*1220.,26300.)-13150.);
-                const double PhaseCm=AcrossTown?(-3000.+Sign*2250.):(Focus.Y>7500.?15000.:Focus.Y<-7500.?-15000.:0.);
-                const double AlongCm=LocalRoute?Y:MetroGrid::Wrap(PhaseCm+Sign*(Vehicle.Distance+J*4500.),AnchorCm,49500.);
+                const double Y=Sign*(FMath::Fmod(Vehicle.Distance+J*4550.+X+27200.+Lane*2275.,27300.)-13650.);
+                // Remove Focus-triggered phase jump & wrap well outside visibility radius (640m span!) so cars never pop into view!
+                const double PhaseCm=AcrossTown?(-3000.+Sign*2250.):0.;
+                const double AlongCm=LocalRoute?Y:MetroGrid::Wrap(PhaseCm+Sign*(Vehicle.Distance+J*10600.),AnchorCm,64000.);
                 Vehicle.Ground=OnRoute(Sign*(LocalRoute?180.+360.*Lane:235.),AlongCm,Road);
                 Vehicle.Yaw=(Sign>0?0.:180.)-(AcrossTown?90.:0.);
-                if (GrandPark::Inside(Vehicle.Ground.X,Vehicle.Ground.Y))
-                {
-                    const FVector Ahead=OnRoute(Sign*235.,AlongCm+Sign*30.,Road);
-                    Vehicle.Yaw=(Ahead-Vehicle.Ground).Rotation().Yaw-90.;
-                }
             }
-            if (Vehicle.Ground.Z < -5000. || FVector::DistSquared2D(Focus,Vehicle.Ground)>22500.*22500.) continue;
+            // Route 0 (AVE 02 X=-3000) vehicles are seamlessly owned by EmitFlyCar continuously from Y=-14000 up the flyover!
+            if (LocalRoute && Route==0) continue;
+            if (Vehicle.Ground.Z < -5000. || FVector::DistSquared2D(Focus,Vehicle.Ground)>14000.*14000.) continue;
             const double Travel=Vehicle.Distance;
             const FVector P=Vehicle.Ground;
             const FRotator BodyRotation(0,Vehicle.Yaw,0);
@@ -593,8 +679,12 @@ void AHarborPilot::AnimateDistrict(float Dt)
                 const double Rise=(Bike?12.8:83.)*FMath::Sin(Roll);
                 const FVector Landing=P+Heading.RotateVector(FVector(0,0,Lift));
                 const FVector Base=Landing+Heading.RotateVector(FVector(0,0,Rise));
-                Frames[Remnant].Emplace(Tilted,Base,FVector(1.,1.,Bike?1.:1.-.25*Fall));
-                if (!Bike) Wheels(Heading,Landing);
+                FTransform WreckXform(Tilted,Base,FVector(1.,1.,Bike?1.:1.-.25*Fall));
+                if (!Bike && bGlbCarCached[BodyType])
+                    WreckXform=FTransform(GlbCarRot[BodyType],GlbCarOffset[BodyType],FVector(GlbCarScale[BodyType]))*WreckXform;
+                Frames[Remnant].Emplace(WreckXform);
+                if (!Bike && !bGlbCarCached[BodyType])
+                    Wheels(Heading,Landing);
                 continue;
             }
             const int32 Paint=Ivory+J%4;
@@ -626,6 +716,14 @@ void AHarborPilot::AnimateDistrict(float Dt)
             {
                 if (bDetailedTraffic)
                 {
+                    if (bGlbCarCached[BodyType])
+                    {
+                        // Keep uploaded GLB car designs clean as-is — NO blinding front white flash bars!
+                        Frames[CarStart+BodyType].Emplace(Heading*GlbCarRot[BodyType],P+Heading.RotateVector(GlbCarOffset[BodyType]),FVector(GlbCarScale[BodyType]));
+                        for (double S : {-1.,1.})
+                            Place(Tail,S*GlbHalfW[BodyType],-GlbFrontY[BodyType],GlbLightZ[BodyType]+4.,{22,3,5});
+                        continue;
+                    }
                     const double LampZ[]={81,65,51,77};
                     Frames[CarStart+BodyType].Emplace(Heading,P,FVector(1.));
                     Wheels(Heading,P);
@@ -655,30 +753,85 @@ void AHarborPilot::AnimateDistrict(float Dt)
             auto& Walker=Crowd[Slot++];
             Walker.Person=true;
             Walker.Half=FVector(26,24,88);
-            if (Walker.Life<=0 && T-Walker.FellAt>12.) continue;
-            if (Walker.Life>0 && T>=Walker.StopUntil)
-                Walker.Distance+=Elapsed*(T<Walker.PanicUntil?316.:116.+21.*FMath::Cos(.47*T+Seed));
-            const double Walk=Walker.Distance;
-            const double Along=Sign*(FMath::Fmod(Walk+J*1470.+X+26000.,26500.)-13250.);
-            const double PathCm=LocalRoute?Along:MetroGrid::Wrap(Sign*(Walk+J*3150.+X*.12),AnchorCm,28350.);
-            const FVector P=OnRoute(Sign*((LocalRoute?850.:989.)+24.*FMath::Sin(Seed+.002*Walk)),PathCm,Road+(LocalRoute?11.5:0.));
-            Walker.Ground=P;
+            const bool Fallen=Walker.Life<=0;
+            if (Fallen && T-Walker.FellAt>12.) continue;
+            const bool Panicked=!Fallen && T<Walker.PanicUntil;
+            FVector P=Walker.Ground;
+            double WalkYaw=(Sign>0?0.:180.)-(AcrossTown?90.:0.);
+            double PathCm=0.;
+            if (Fallen && Walker.bKnockInit)
+            {
+                // Ballistic launch, gravity, road bounce and natural tumble to rest.
+                Walker.Ground+=Walker.KnockVel*Elapsed;
+                Walker.KnockVel.Z-=980.*Elapsed;
+                const double FloorZ=GrandPark::Inside(Walker.Ground.X,Walker.Ground.Y)?
+                    (Road+GrandPark::Height(Walker.Ground.X,Walker.Ground.Y)):Walker.FallFloorZ;
+                if (Walker.Ground.Z<=FloorZ)
+                {
+                    Walker.Ground.Z=FloorZ;
+                    if (Walker.KnockVel.Z<-110.) Walker.KnockVel.Z=-Walker.KnockVel.Z*0.24;
+                    else Walker.KnockVel.Z=0.;
+                    Walker.KnockVel.X*=FMath::Pow(0.08,Elapsed);
+                    Walker.KnockVel.Y*=FMath::Pow(0.08,Elapsed);
+                    Walker.FallSpin*=FMath::Pow(0.10,Elapsed);
+                }
+                const double FallAge=T-Walker.FellAt;
+                const double FlatT=FMath::Clamp(FallAge*2.8,0.,1.);
+                Walker.FallPitch=FMath::Lerp(Walker.FallPitch,1.52,FMath::Clamp(FlatT*Elapsed*8.,0.,1.));
+                Walker.FallRoll+=Walker.FallSpin*Elapsed;
+                P=Walker.Ground;
+                WalkYaw=Walker.Yaw;
+            }
+            else
+            {
+                if (!Fallen && T>=Walker.StopUntil)
+                    Walker.Distance+=Elapsed*(Panicked?360.:118.+22.*FMath::Cos(.47*T+Seed));
+                const double Walk=Walker.Distance;
+                const double Along=Sign*(FMath::Fmod(Walk+J*1470.+X+29200.,29600.)-14800.);
+                PathCm=LocalRoute?Along:MetroGrid::Wrap(Sign*(Walk+J*3150.+X*.12),AnchorCm,28350.);
+                // Keep pedestrians on outer sidewalks cleanly clear of the flyover ramp width on AVE 02
+                const double SideOff=(LocalRoute && Route==0)?990.:(LocalRoute?850.:989.);
+                P=OnRoute(Sign*(SideOff+24.*FMath::Sin(Seed+.002*Walk)),PathCm,Road+(LocalRoute?11.5:0.));
+                Walker.Ground=P;
+                const FVector PathAhead=OnRoute(Sign*(LocalRoute?850.:989.),PathCm+Sign*90.,Road);
+                WalkYaw=GrandPark::Inside(P.X,P.Y)?(PathAhead-P).Rotation().Yaw-90.:(Sign>0?0.:180.)-(AcrossTown?90.:0.);
+                Walker.Yaw=WalkYaw;
+                Walker.FallFloorZ=P.Z;
+            }
             if (P.Z < -5000. || FVector::DistSquared2D(Focus,P)>13200.*13200.) continue;
             if (bDetailedTraffic)
             {
                 const int32 Style=J%4;
                 const double Height=.94+.025*(J%5);
-                const double PedestrianStrideCm=108.+(J%3)*3.;
+                const double Walk=Walker.Distance;
+                const double PedestrianStrideCm=(Panicked?138.:108.)+(J%3)*3.;
                 const double Cycle=Walk/(PedestrianStrideCm*Height)+J*.37;
                 const double Phase=Cycle*2.*PI;
                 const double Swing=FMath::Cos(Phase);
-                const double Fall=Walker.Life<=0?FMath::Clamp((T-Walker.FellAt)*2.6,0.,1.):0.;
-                const FVector PathAhead=OnRoute(Sign*(LocalRoute?850.:989.),PathCm+Sign*90.,Road);
-                const double WalkYaw=GrandPark::Inside(P.X,P.Y)?(PathAhead-P).Rotation().Yaw-90.:(Sign>0?0.:180.)-(AcrossTown?90.:0.);
-                const FQuat Turn=FRotator(0,WalkYaw,0).Quaternion()*FQuat(FVector::ForwardVector,Fall*1.5707963);
-                const FVector Root=P+FVector(0,0,18*Fall);
-                const FQuat Chest=Turn*FRotator(0,5*Swing,1.6*FMath::Sin(Phase)).Quaternion();
-                const FVector Hip=Root+Turn.RotateVector(FVector(2.*FMath::Sin(Phase),0,75.-2.*FMath::Cos(2.*Phase))*Height);
+                const double Fall=Fallen?FMath::Clamp((T-Walker.FellAt)*2.6,0.,1.):0.;
+                const double RunLean=Panicked?14.:2.5;
+                const double RunBob=Panicked?4.8:2.;
+                const FQuat Turn=Fallen?
+                    (FRotator(0,WalkYaw,0).Quaternion()*FQuat(FVector::ForwardVector,Walker.FallPitch)*FQuat(FVector::RightVector,FMath::Clamp(Walker.FallRoll,-0.6,0.6))):
+                    FRotator(0,WalkYaw,0).Quaternion();
+                const FVector Root=P+FVector(0,0,15.*Fall);
+                const int32 HIdx=Style%3;
+                if (bGlbHumanCached[HIdx])
+                {
+                    // Smooth natural walking/running gait motion (step bob, hip roll, shoulder twist & stride lean)
+                    // applied cleanly across ALL MAN1, MAN2, MAN3 pedestrians at exact 176cm height!
+                    const double StepAmp=FMath::Abs(FMath::Sin(Phase));
+                    const double Bob=Fallen?0.:StepAmp*(Panicked?7.5:3.8);
+                    const double SwayYaw=Fallen?0.:(Panicked?8.5:4.2)*Swing;
+                    const double HipRoll=Fallen?0.:(Panicked?5.5:2.8)*FMath::Sin(Phase);
+                    const double LeanPitch=Fallen?0.:(Panicked?13.5:3.6+1.4*StepAmp);
+                    const FQuat BodyQ=Turn*FRotator(HipRoll,SwayYaw,LeanPitch).Quaternion();
+                    const FVector BasePos=Root+FVector(0.,0.,Bob)+BodyQ.RotateVector(GlbHumanOffset[HIdx]*Height);
+                    Frames[WalkerStart+Style].Emplace(BodyQ*GlbHumanRot[HIdx],BasePos,FVector(GlbHumanScale[HIdx]*Height));
+                    continue;
+                }
+                const FQuat Chest=Turn*FRotator(0,(Panicked?10.:5.5)*Swing,RunLean+2.4*FMath::Sin(Phase)).Quaternion();
+                const FVector Hip=Root+Turn.RotateVector(FVector(2.5*FMath::Sin(Phase),0,75.-RunBob*FMath::Cos(2.*Phase))*Height);
                 Frames[WalkerStart+Style].Emplace(Chest,Hip-Chest.RotateVector(FVector(0,0,82.*Height)),FVector(Height));
                 for(double S : {-1.,1.})
                 {
@@ -686,8 +839,8 @@ void AHarborPilot::AnimateDistrict(float Dt)
                     const double U=FMath::Fmod(Cycle+(S>0?0.:.5),1.);
                     const double V=FMath::Clamp((U-.54)/.46,0.,1.);
                     const double Reach=PedestrianStrideCm*(.27-U+V*V*(3.-2.*V));
-                    const double Lift=10.*FMath::Square(FMath::Sin(PI*V));
-                    const double Drop=75.-2.*FMath::Cos(2.*Phase)-6.-Lift;
+                    const double Lift=(Panicked?22.:11.)*FMath::Square(FMath::Sin(PI*V));
+                    const double Drop=75.-RunBob*FMath::Cos(2.*Phase)-6.-Lift;
                     // Solve the 40 cm thigh and 35 cm calf in the forward plane.
                     const double Length=FMath::Sqrt(Reach*Reach+Drop*Drop);
                     const double Bend=FMath::Acos(FMath::Clamp((Length*Length+375.)/(80.*Length),-1.,1.));
@@ -699,11 +852,14 @@ void AHarborPilot::AnimateDistrict(float Dt)
                     Frames[JeansPart].Emplace(Upper,Socket,FVector(Height));
                     Frames[ShinPart].Emplace(Turn*FQuat(FVector::ForwardVector,Calf),Knee,FVector(Height));
                     const FVector Foot=Root+Turn.RotateVector(FVector(S*8,Reach,6.+Lift)*Height);
-                    Frames[ShoePart].Emplace(Turn*FQuat(FVector::ForwardVector,-.22*FMath::Sin(2.*PI*V)),Foot,FVector(Height));
+                    Frames[ShoePart].Emplace(Turn*FQuat(FVector::ForwardVector,-.26*FMath::Sin(2.*PI*V)),Foot,FVector(Height));
                     const FVector Shoulder=Hip+Chest.RotateVector(FVector(S*19,0,51)*Height);
-                    const FQuat Arm=Turn*FRotator(S*6,0,7.+17.*S*Swing).Quaternion();
+                    const double ArmSwing=Panicked?36.:19.;
+                    const FQuat Arm=Fallen?
+                        (Turn*FRotator(S*24.,0,S*48.*Fall).Quaternion()):
+                        (Turn*FRotator(S*6,0,7.+ArmSwing*S*Swing).Quaternion());
                     Frames[SleeveStart+Style].Emplace(Arm,Shoulder,FVector(Height));
-                    Frames[ArmStart+Style].Emplace(Arm*FQuat(FVector::ForwardVector,.39-.12*S*Swing),
+                    Frames[ArmStart+Style].Emplace(Arm*FQuat(FVector::ForwardVector,Panicked?.85:.39-.12*S*Swing),
                         Shoulder+Arm.RotateVector(FVector(0,0,-28.*Height)),FVector(Height));
                 }
                 continue;
@@ -711,7 +867,7 @@ void AHarborPilot::AnimateDistrict(float Dt)
             Frames[Skin].Emplace(FQuat::Identity,P+FVector(0,0,161),FVector(.26,.27,.32));
             Frames[ShellBlack].Emplace(FQuat::Identity,P+FVector(0,-Sign*3,171),FVector(.28,.28,.16));
             Frames[Coat].Emplace(FQuat::Identity,P+FVector(0,0,115),FVector(.49,.35,.75));
-            const double Swing=24*FMath::Sin(Walk*.065+J);
+            const double Swing=24*FMath::Sin(Walker.Distance*.065+J);
             for(double S : {-1.,1.})
             {
                 Frames[Asphalt].Add(Segment(P+FVector(S*10,0,91),P+FVector(S*12,S*Swing,5),15));
@@ -720,6 +876,177 @@ void AHarborPilot::AnimateDistrict(float Dt)
         }
     }
     check(Slot==Crowd.Num());
+    // === ENDLESS CLOSED 4-SIDED PERIMETER HIGHWAY RING (64 live cars flowing continuously, ZERO endpoints!) ===
+    {
+        constexpr double FlyZ=2650.;
+        const double SouthAveX=MetroGrid::Avenue(1);   // -3000 (AVE 02)
+        const double NorthStY=MetroGrid::Cross(13);    // +123000 (N 13 ST)
+        const double EastAveX=MetroGrid::Avenue(12);   // +195000 (AVE 13)
+        const double SouthStY=MetroGrid::Cross(-19);   // -177000 (S 19 ST)
+        constexpr double CurveR=7200.;
+        const double LM=32800.;                                          // Midtown flat: Y=-16400..+16400
+        const double LUp=FVector(0.,42000.-16400.,FlyZ+2020.).Size();    // Ramp UP: +16400..+42000
+        const double LNW=(NorthStY-CurveR)-42000.;                       // NS Forest viaduct
+        const double LC=0.5*PI*CurveR;                                   // 90 deg curve
+        const double LN=(EastAveX-CurveR)-(SouthAveX+CurveR);            // North express viaduct
+        const double LE=(NorthStY-CurveR)-(SouthStY+CurveR);             // East Bank express viaduct
+        const double LS=(EastAveX-CurveR)-(SouthAveX+CurveR);            // South riverfront viaduct
+        const double LSW=-42000.-(SouthStY+CurveR);                      // SW viaduct
+        const double LDn=FVector(0.,42000.-16400.,FlyZ+2020.).Size();    // Ramp DOWN: -42000..-16400
+        const double TotalL=LM+LUp+LNW+LC+LN+LC+LE+LC+LS+LC+LSW+LDn;
+        auto SampleRing=[&](double S, FVector& OutPos, FVector& OutDir)
+        {
+            S=FMath::Fmod(S+TotalL*100.,TotalL);
+            if (S<=LM) { OutPos=FVector(SouthAveX,-16400.+S,-2020.); OutDir=FVector(0.,1.,0.); }
+            else if ((S-=LM)<=LUp) { const double t=S/LUp; OutPos=FVector(SouthAveX,FMath::Lerp(16400.,42000.,t),FMath::Lerp(-2020.,FlyZ,t)); OutDir=FVector(0.,25600.,FlyZ+2020.).GetSafeNormal(); }
+            else if ((S-=LUp)<=LNW) { OutPos=FVector(SouthAveX,42000.+S,FlyZ); OutDir=FVector(0.,1.,0.); }
+            else if ((S-=LNW)<=LC) { const double A=PI-0.5*PI*(S/LC); OutPos=FVector(SouthAveX+CurveR+FMath::Cos(A)*CurveR,NorthStY-CurveR+FMath::Sin(A)*CurveR,FlyZ); OutDir=FVector(FMath::Sin(A),-FMath::Cos(A),0.).GetSafeNormal(); }
+            else if ((S-=LC)<=LN) { OutPos=FVector(SouthAveX+CurveR+S,NorthStY,FlyZ); OutDir=FVector(1.,0.,0.); }
+            else if ((S-=LN)<=LC) { const double A=0.5*PI*(1.-S/LC); OutPos=FVector(EastAveX-CurveR+FMath::Cos(A)*CurveR,NorthStY-CurveR+FMath::Sin(A)*CurveR,FlyZ); OutDir=FVector(FMath::Sin(A),-FMath::Cos(A),0.).GetSafeNormal(); }
+            else if ((S-=LC)<=LE) { OutPos=FVector(EastAveX,NorthStY-CurveR-S,FlyZ); OutDir=FVector(0.,-1.,0.); }
+            else if ((S-=LE)<=LC) { const double A=-0.5*PI*(S/LC); OutPos=FVector(EastAveX-CurveR+FMath::Cos(A)*CurveR,SouthStY+CurveR+FMath::Sin(A)*CurveR,FlyZ); OutDir=FVector(FMath::Sin(A),-FMath::Cos(A),0.).GetSafeNormal(); }
+            else if ((S-=LC)<=LS) { OutPos=FVector(EastAveX-CurveR-S,SouthStY,FlyZ); OutDir=FVector(-1.,0.,0.); }
+            else if ((S-=LS)<=LC) { const double A=-0.5*PI-0.5*PI*(S/LC); OutPos=FVector(SouthAveX+CurveR+FMath::Cos(A)*CurveR,SouthStY+CurveR+FMath::Sin(A)*CurveR,FlyZ); OutDir=FVector(FMath::Sin(A),-FMath::Cos(A),0.).GetSafeNormal(); }
+            else if ((S-=LC)<=LSW) { OutPos=FVector(SouthAveX,SouthStY+CurveR+S,FlyZ); OutDir=FVector(0.,1.,0.); }
+            else { S-=LSW; const double t=FMath::Clamp(S/LDn,0.,1.); OutPos=FVector(SouthAveX,FMath::Lerp(-42000.,-16400.,t),FMath::Lerp(FlyZ,-2020.,t)); OutDir=FVector(0.,25600.,-(FlyZ+2020.)).GetSafeNormal(); }
+        };
+        auto EmitFlyCar=[&](const FVector& Pos, const FVector& Dir, int32 BodyType)
+        {
+            if (FVector::DistSquared2D(Focus,Pos)>28000.*28000.) return;
+            const FVector Fwd=Dir.GetSafeNormal();
+            const FVector Right=FVector::CrossProduct(Fwd,FVector::UpVector).GetSafeNormal();
+            const FVector Up=FVector::CrossProduct(Right,Fwd).GetSafeNormal();
+            const FQuat Heading=FRotationMatrix::MakeFromYZ(Fwd,Up).ToQuat();
+            if (bDetailedTraffic && bGlbCarCached[BodyType])
+            {
+                // Keep uploaded GLB flyover cars clean with NO extra front lighting flash bars.
+                Frames[CarStart+BodyType].Emplace(Heading*GlbCarRot[BodyType],Pos+Heading.RotateVector(GlbCarOffset[BodyType]),FVector(GlbCarScale[BodyType]));
+                for (double S : {-1.,1.})
+                    Frames[Tail].Emplace(Heading,Pos+Heading.RotateVector(FVector(S*GlbHalfW[BodyType],-GlbFrontY[BodyType],GlbLightZ[BodyType]+4.)),FVector(.22,.03,.05));
+            }
+            else
+            {
+                const int32 Paint=Ochre+BodyType;
+                Frames[Paint].Emplace(Heading,Pos+Heading.RotateVector(FVector(0,0,57)),FVector(1.78,4.03,.66));
+                Frames[Asphalt].Emplace(Heading,Pos+Heading.RotateVector(FVector(0,-15,108)),FVector(1.58,2.26,.51));
+            }
+        };
+        // 64 live cars flowing ENDLESSLY in BOTH directions (32 CW + 32 CCW — zero dead ends, zero popping!)
+        for (int32 DirIdx=0; DirIdx<2; ++DirIdx)
+        {
+            const double TravelSign=(DirIdx==0)?1.:-1.;
+            const double LaneOff=TravelSign*410.;
+            for (int32 C=0; C<32; ++C)
+            {
+                const double Speed=1750.+(C%3)*240.;
+                const double S=C*(TotalL/32.)+TravelSign*T*Speed;
+                FVector Center, Dir;
+                SampleRing(S,Center,Dir);
+                const FVector Right=FVector::CrossProduct(Dir,FVector::UpVector).GetSafeNormal();
+                EmitFlyCar(Center+Right*LaneOff,Dir*TravelSign,(C+DirIdx*2)%4);
+            }
+        }
+        // 10 live cars curving down Loop A (exact match to Harbor.cpp horizontal exit!) & continuing east to AVE 13 (X=195000)
+        for (int32 C=0; C<10; ++C)
+        {
+            const double u0=FMath::Fmod(C/10.+T*0.022,1.);
+            auto LoopPt=[&](double t)
+            {
+                if (t<=0.25)
+                {
+                    const double lt=t/0.25;
+                    const double u=1.-lt;
+                    return FVector(
+                        u*u*u*(SouthAveX+840.) + 3*u*u*lt*(SouthAveX+3200.) + 3*u*lt*lt*16000. + lt*lt*lt*29000.,
+                        u*u*u*94000. + 3*u*u*lt*114000. + 3*u*lt*lt*121500. + lt*lt*lt*NorthStY,
+                        u*u*u*FlyZ + 3*u*u*lt*FlyZ + 3*u*lt*lt*920. + lt*lt*lt*(-2020.));
+                }
+                const double rt=(t-0.25)/0.75;
+                return FVector(FMath::Lerp(29000.,EastAveX,rt),NorthStY,-2020.);
+            };
+            const FVector P0=LoopPt(u0), P1=LoopPt(FMath::Min(1.,u0+0.01));
+            EmitFlyCar(P0,(P1-P0).GetSafeNormal(),C%4);
+        }
+    }
+    // === TWO ENDLESS 5-CAR ELECTRIC METRO TRAINS orbiting the closed 4-sided metropolitan rail loop! ===
+    {
+        constexpr double RailZ=-2060.;
+        constexpr double RW=-24500., RE=332000., RS=-216000., RN=128000.;
+        const double LenX=RE-RW, LenY=RN-RS;
+        const double Perim=2.*(LenX+LenY);
+        auto SampleRail=[&](double S, double Off, FVector& OutP, FRotator& OutR)
+        {
+            S=FMath::Fmod(S+Perim*100.,Perim);
+            if (S<=LenX) { OutP=FVector(RW+S,RN+Off,RailZ+175.); OutR=FRotator(0,0,0); }
+            else if ((S-=LenX)<=LenY) { OutP=FVector(RE+Off,RN-S,RailZ+175.); OutR=FRotator(0,-90,0); }
+            else if ((S-=LenY)<=LenX) { OutP=FVector(RE-S,RS-Off,RailZ+175.); OutR=FRotator(0,180,0); }
+            else { S-=LenX; OutP=FVector(RW-Off,RS+S,RailZ+175.); OutR=FRotator(0,90,0); }
+        };
+        for (int32 Trk=0; Trk<2; ++Trk)
+        {
+            const double Dir=(Trk==0)?1.:-1.;
+            const double TrackOff=(Trk==0)?-400.:400.;
+            const double HeadS=T*2800.*Dir+Trk*(Perim*0.5);
+            for (int32 Car=0; Car<5; ++Car)
+            {
+                FVector CP; FRotator CR;
+                SampleRail(HeadS-Dir*Car*2780.,TrackOff,CP,CR);
+                if (FVector::DistSquared2D(Focus,CP)>32000.*32000.) continue;
+                const FQuat RQ=CR.Quaternion();
+                Frames[Trk==0?Denim:Ivory].Emplace(RQ,CP,FVector(26.2,2.95,3.05));
+                Frames[Asphalt].Emplace(RQ,CP+FVector(0,0,158.),FVector(26.4,3.02,.18));
+                Frames[Pearl].Emplace(RQ,CP+RQ.RotateVector(FVector(0,-150.,35.)),FVector(22.4,.08,.82));
+                Frames[Pearl].Emplace(RQ,CP+RQ.RotateVector(FVector(0,150.,35.)),FVector(22.4,.08,.82));
+                if (Car==0) Frames[Pearl].Emplace(RQ,CP+RQ.RotateVector(FVector(Dir*1320.,0,-40.)),FVector(.10,1.50,.38));
+                if (Car==4) Frames[Tail].Emplace(RQ,CP+RQ.RotateVector(FVector(-Dir*1320.,0,-40.)),FVector(.10,1.50,.38));
+            }
+        }
+    }
+    // Solid vehicle collision push-out for the pilot on foot (prevents walking through cars).
+    if (Riding==INDEX_NONE && !GetCharacterMovement()->IsFlying())
+    {
+        const FVector PlayerPos=GetActorLocation();
+        constexpr double PlayerPad=42.;
+        for (const auto& Veh : Crowd)
+        {
+            if (Veh.Person || Veh.Life<=0) continue;
+            if (FVector::DistSquared2D(PlayerPos,Veh.Ground)>420.*420.) continue;
+            if (FMath::Abs(PlayerPos.Z-(Veh.Ground.Z+Veh.Half.Z))>Veh.Half.Z+95.) continue;
+            const FRotator YawR(0,Veh.Yaw,0);
+            const FVector Rel=YawR.UnrotateVector(PlayerPos-Veh.Ground);
+            const double PenX=(Veh.Half.X+PlayerPad)-FMath::Abs(Rel.X);
+            const double PenY=(Veh.Half.Y+PlayerPad)-FMath::Abs(Rel.Y);
+            if (PenX>0. && PenY>0.)
+            {
+                FVector PushLocal=FVector::ZeroVector;
+                if (PenX<PenY) PushLocal.X=Rel.X>=0.?PenX:-PenX;
+                else PushLocal.Y=Rel.Y>=0.?PenY:-PenY;
+                SetActorLocation(PlayerPos+YawR.RotateVector(PushLocal),false,nullptr,ETeleportType::TeleportPhysics);
+            }
+        }
+    }
+    // 24 animated beachgoers in colorful swimsuits strolling across the 3-sided ocean beach peninsula!
+    for (int32 B=0; B<24; ++B)
+    {
+        const double Seed=B*1.73;
+        const double Phase=T*(B%3==0?2.1:1.3)+Seed;
+        const double BX=-43000.+9800.*FMath::Sin(T*0.035+Seed*2.1);
+        const double BY=8400.*FMath::Cos(T*0.028+Seed*1.6);
+        const FVector BP(BX,BY,-2035.);
+        if (FVector::DistSquared2D(Focus,BP)>18000.*18000.) continue;
+        const double Swing=22.*FMath::Sin(Phase);
+        const int32 SuitTint=(B%4==0)?Cherry:(B%4==1)?Ochre:(B%4==2)?Denim:Ivory;
+        Frames[Skin].Emplace(FQuat::Identity,BP+FVector(0,0,158),FVector(.24,.25,.28));          // Head
+        Frames[ShellBlack].Emplace(FQuat::Identity,BP+FVector(0,0,170),FVector(.26,.26,.14));    // Hair
+        Frames[Skin].Emplace(FQuat::Identity,BP+FVector(0,0,126),FVector(.42,.26,.38));          // Bare torso / shoulders
+        Frames[SuitTint].Emplace(FQuat::Identity,BP+FVector(0,0,98),FVector(.44,.29,.22));       // Colorful swim trunks / bottoms
+        if (B%2==1) Frames[SuitTint].Emplace(FQuat::Identity,BP+FVector(0,0,128),FVector(.44,.28,.13)); // Bikini/swim top
+        for (double S : {-1.,1.})
+        {
+            Frames[Skin].Add(Segment(BP+FVector(S*10,0,88),BP+FVector(S*11,S*Swing,4),12));
+            Frames[Skin].Add(Segment(BP+FVector(S*21,0,136),BP+FVector(S*24,-S*Swing,88),9));
+        }
+    }
     // Pool unshadowed lights for nearby traffic. Fade at the edge of the lighting radius.
     TArray<int32,TInlineAllocator<6>> NearestCars;
     auto RangeSq=[&](int32 Id){return FVector::DistSquared(Focus,Crowd[Id].Ground);};
@@ -737,8 +1064,8 @@ void AHarborPilot::AnimateDistrict(float Dt)
     {
         auto* LampUnit=RoadLights[I].Get();
         if (!LampUnit) continue;
-        LampUnit->SetVisibility(I<NearestCars.Num());
-        if (I>=NearestCars.Num()) continue;
+        LampUnit->SetVisibility(bStorm && I<NearestCars.Num());
+        if (!bStorm || I>=NearestCars.Num()) continue;
         const auto& Car=Crowd[NearestCars[I]];
         const FRotator Aim(-8,Car.Yaw+90.,0);
         const FVector Mount=FRotator(0,Car.Yaw,0).RotateVector(FVector(0,Car.Half.Y+4.,Car.Bike?87.:65.));
@@ -803,6 +1130,30 @@ void AHarborPilot::AnimateDistrict(float Dt)
         const double Y=FMath::Fmod(1667.*K+T*82.+13800,27600.)-13800.+41*FMath::Sin(Phase);
         const double Z=Road+520.-FMath::Fmod(K*213.+T*47.,504.)+5*FMath::Cos(Phase);
         Frames[PetalPart].Emplace(FRotator(Phase*46,K*33,Phase*54),FVector(X,Y,Z),FVector(.108,.053,.013));
+    }
+    // Animated Red / Amber / Green traffic signals at nearby MetroGrid intersections.
+    const double SigPhase=FMath::Fmod(T,14.);
+    const int32 NsSig=SigPhase<5.?GreenSignalPart:(SigPhase<7.?AmberPart:Tail);
+    const int32 EwSig=(SigPhase>=7. && SigPhase<12.)?GreenSignalPart:(SigPhase>=12.?AmberPart:Tail);
+    for (int32 Col=0; Col<18; ++Col)
+    {
+        const double Left=MetroGrid::Avenue(Col);
+        if (FMath::Abs(Left+9000.-Focus.X)>26000.) continue;
+        for (int32 Row=-18; Row<=18; ++Row)
+        {
+            if (Col<3 && (Row==-1 || Row==0)) continue;
+            const double South=MetroGrid::Cross(Row), North=MetroGrid::Cross(Row+1);
+            if (FMath::Abs((South+North)*.5-Focus.Y)>24000.) continue;
+            for (int32 TS : {-1, 1})
+            {
+                const double PX=TS>0?Left+860.:Left+17140.;
+                const double PY=TS>0?South+920.:North-920.;
+                const double NsOff=NsSig==GreenSignalPart?-36.:(NsSig==AmberPart?0.:36.);
+                const double EwOff=EwSig==GreenSignalPart?-36.:(EwSig==AmberPart?0.:36.);
+                Frames[EwSig].Emplace(FQuat::Identity,FVector(PX-TS*340.+NsOff,PY,-1495),FVector(.24,.44,.24));
+                Frames[NsSig].Emplace(FQuat::Identity,FVector(PX,PY-TS*320.+EwOff,-1520),FVector(.44,.24,.24));
+            }
+        }
     }
     if (bShowRain)
     {
@@ -892,14 +1243,110 @@ void AHarborPilot::AnimateEffects()
             }
         }
     }
-    if (GetCharacterMovement()->IsFlying() && Riding==INDEX_NONE)
-    for (auto* Boot : Boots)
+    // Dynamic rolling ocean surf waves along the entire continuous West Coast shoreline (tracks camera Y!).
+    if (Eye.X<-12000. && Eye.X>-95000. && Eye.Y>-248000. && Eye.Y<206000.)
     {
-        if (!Boot) continue;
-        const FVector Nozzle=Boot->GetComponentLocation()-Boot->GetUpVector()*8.;
-        const FVector Exhaust=-Boot->GetUpVector()*(49.+73.*Lean+6.*FMath::Cos(T*52.));
-        Ribbon(Nozzle,Nozzle+Exhaust,36.,.8);
-        Star(Nozzle,31.,T*4.,.84);
+        const double BaseY=FMath::FloorToDouble(Eye.Y/1800.)*1800.;
+        for (int32 W=-10; W<=10; ++W)
+        {
+            const double Yw=BaseY+W*1800.;
+            if (Yw<-246000. || Yw>202000.) continue;
+            const double Surge=FMath::Fmod(T*0.38+W*0.17+10.,1.);
+            const double Alpha=FMath::Sin(PI*Surge)*0.60;
+            const double Xw=-54200.+Surge*3600.;
+            FX[WaveFX].Emit(FQuat::Identity,FVector(Xw,Yw,-2093.),920.+Surge*480.,920.+Surge*480.,Alpha);
+        }
+    }
+    // Subtle sunlit floating daylight atmosphere motes around the camera for volumetric GTA depth.
+    if (!bStorm)
+    {
+        for (int32 M=0; M<18; ++M)
+        {
+            const double Sx=FMath::Fmod(M*613.+T*32.-Eye.X+220000.,4400.)-2200.;
+            const double Sy=FMath::Fmod(M*971.+T*18.-Eye.Y+220000.,4400.)-2200.;
+            const double Sz=FMath::Fmod(M*409.+FMath::Sin(T*.5+M)*120.-Eye.Z+220000.,2400.)-1200.;
+            const float Twinkle=0.07f+0.09f*(0.5f+0.5f*FMath::Sin(T*1.8+M*2.1));
+            Star(Eye+FVector(Sx,Sy,Sz),7.+(M%3)*3.,T*0.4+M,Twinkle);
+        }
+    }
+    if (bSwimming && Riding==INDEX_NONE)
+    {
+        // Expanding white water ripple rings and splash spray around the swimming pilot.
+        const FVector WaterPt(GetActorLocation().X,GetActorLocation().Y,-2096.);
+        const double MoveSpd=GetVelocity().Size2D();
+        const int32 Rings=MoveSpd>80.?3:2;
+        for (int32 R=0; R<Rings; ++R)
+        {
+            const double P=FMath::Fmod(T*(MoveSpd>80.?1.25:0.55)+R*(1./Rings),1.);
+            const double Dia=72.+P*(MoveSpd>80.?360.:220.);
+            FX[WaveFX].Emit(FQuat::Identity,WaterPt,Dia,Dia,(1.-P)*0.72);
+        }
+        if (MoveSpd>120.)
+        {
+            for (int32 S=0; S<6; ++S)
+            {
+                const double Age=FMath::Fmod(T+S*0.09,0.34);
+                const double Ang=S*1.047+T*3.;
+                const FVector Spray=FVector(95.*FMath::Cos(Ang),95.*FMath::Sin(Ang),120.)*Age-FVector(0,0,420.*Age*Age);
+                Star(WaterPt+Spray+FVector(0,0,6.),14.+4.*(S%3),T*4.+S,1.-Age/0.34);
+            }
+        }
+    }
+    if (GetCharacterMovement()->IsFlying() && !bSwimming && Riding==INDEX_NONE)
+    {
+        const double FlySpeed=GetVelocity().Size2D();
+        const double Thrust=FMath::Clamp(FlySpeed/1400.,0.,1.5);
+        const FVector BackDir=(-GetActorForwardVector()*0.45-GetActorUpVector()*0.89).GetSafeNormal();
+        auto RepulsorJet=[&](const FVector& Nozzle,const FVector& Dir,double Length,double BaseWidth,double Power)
+        {
+            const FVector Tip=Nozzle+Dir*Length;
+            // Layer 1: tight incandescent white-blue core jet.
+            Ribbon(Nozzle,Tip,BaseWidth,Power);
+            // Layer 2: tapering 3-segment ionized plasma cone (looks 3D from every angle).
+            for (int32 Seg=0; Seg<3; ++Seg)
+            {
+                const double F=0.14+Seg*0.26;
+                const double Taper=1.-Seg*0.28;
+                FX[FlameFX].Emit(Face,Nozzle+Dir*(Length*F),BaseWidth*1.45*Taper,Length*0.34*Taper,Power*(0.82-Seg*0.22));
+            }
+            // Layer 3: crisp Mach shock diamonds along the plume axis.
+            for (int32 D=0; D<3; ++D)
+            {
+                const double F=0.16+D*0.24;
+                const double Flicker=0.85+0.25*FMath::Sin(T*64.+D*1.7);
+                Star(Nozzle+Dir*(Length*F),BaseWidth*(1.05-D*0.24)*Flicker,T*7.+D,Power*(0.95-D*0.26));
+            }
+            // Layer 4: subtle vapor/heat haze trail during fast acceleration.
+            if (Power>0.75)
+                FX[SmokeFX].Emit(Face,Tip+Dir*28.,BaseWidth*2.1,BaseWidth*2.1,0.16);
+        };
+        for (auto* Boot : Boots)
+        {
+            if (!Boot) continue;
+            const FVector Nozzle=Boot->GetComponentLocation()-Boot->GetUpVector()*8.;
+            const double Len=46.+82.*Lean+36.*Thrust+6.*FMath::Cos(T*58.);
+            RepulsorJet(Nozzle,-Boot->GetUpVector(),Len,14.+5.*Thrust,0.92);
+        }
+        // Realistic dual-hand repulsor thrusters when accelerating in flight.
+        if (Lean>.18f || FlySpeed>480.)
+        {
+            const double HandPower=FMath::Clamp((FlySpeed-350.)/950.,0.35,1.25);
+            for (int32 H=0; H<2; ++H)
+            {
+                if (!Palms[H] || (H==1 && bHeating)) continue;
+                const double Len=52.+96.*HandPower+7.*FMath::Sin(T*62.+H*2.);
+                RepulsorJet(Palms[H]->GetComponentLocation(),BackDir,Len,11.+4.*HandPower,HandPower);
+            }
+        }
+        if (SuitGlow.IsValid())
+        {
+            SuitGlow->SetWorldLocation(GetActorLocation()+FVector(0,0,-75.));
+            SuitGlow->SetIntensity(float(3200.+4800.*Thrust));
+        }
+    }
+    else if (SuitGlow.IsValid() && SuitGlow->Intensity>0.f)
+    {
+        SuitGlow->SetIntensity(0.f);
     }
 
     StreetBursts.RemoveAll([T](const FStreetBurst& Event){return T-Event.Started>=1.12;});
@@ -933,8 +1380,21 @@ void AHarborPilot::AnimateEffects()
 
     for (const auto& Unit : Crowd)
     {
-        if (Unit.Person || Unit.Life>=80 || (Unit.Life<=0 && T-Unit.FellAt>=5.) ||
-            FVector::DistSquared(Eye,Unit.Ground)>20000.*20000.) continue;
+        if (Unit.Person || FVector::DistSquared(Eye,Unit.Ground)>20000.*20000.) continue;
+        // Realistic exhaust haze & subtle headlight/taillight glow on live nearby cars.
+        if (Unit.Life>0 && FVector::DistSquared(Eye,Unit.Ground)<4800.*4800.)
+        {
+            const FRotator YawR(0,Unit.Yaw,0);
+            if (!Unit.Parked && !Unit.Bike)
+            {
+                const FVector TailPipe=Unit.Ground+YawR.RotateVector(FVector(Unit.Half.X*0.52,-Unit.Half.Y-10.,26.));
+                const double Ex=FMath::Fmod(T*1.45+Unit.Distance*.005,1.);
+                const double ExSz=20.+Ex*46.;
+                FX[SmokeFX].Emit(Face,TailPipe+YawR.RotateVector(FVector(0,-Ex*55.,Ex*22.)),ExSz,ExSz,FMath::Sin(PI*Ex)*.16);
+            }
+            // Extra headlight Star flashes removed so uploaded GLB cars show their clean natural PBR finish!
+        }
+        if (Unit.Life>=80 || (Unit.Life<=0 && T-Unit.FellAt>=5.)) continue;
         const FVector Hood=Unit.Ground+FRotator(0,Unit.Yaw,0).RotateVector(
             FVector(0,Unit.Half.Y*.52,Unit.Bike?65.:Unit.Half.Z));
         const double Strength=Unit.Life>0?1.:FMath::Clamp(5.-(T-Unit.FellAt),0.,1.);

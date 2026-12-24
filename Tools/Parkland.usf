@@ -1,15 +1,17 @@
-float2 p=Coord.xy;
-float3 grass=Texture2DSample(Lawn,LawnSampler,p/380.).rgb;
-float3 mulch=Texture2DSample(Soil,SoilSampler,p/430.).rgb;
-float3 sand=Texture2DSample(Dune,DuneSampler,p/270.).rgb;
-float3 pavement=Texture2DSample(Tar,TarSampler,p/430.).rgb;
-float patch=Texture2DSample(Soil,SoilSampler,p.yx/4600.).g;
-float grove=.5+.26*sin(p.x*.00042)+.24*sin(p.y*.00031+p.x*.0002);
-float3 turf=lerp(grass*1.4,mulch,smoothstep(.45,1.,grove+patch));
-float offset=min(abs(RouteUV.x),abs(RouteUV.y));
-float along=abs(RouteUV.x)<abs(RouteUV.y)?p.y:p.x;
-float3 road=pavement*.83;
-if(abs(offset-367.)<7.) road=float3(.81,.8,.69);
-if(offset<9. && frac(along/535.)<.57 && max(abs(RouteUV.x),abs(RouteUV.y))>510.) road=float3(.95,.61,.11);
-float3 verge=lerp(road,sand*.78,smoothstep(394.,411.,offset));
-return lerp(verge,turf,smoothstep(525.,690.,offset+patch*150.));
+// Lush green outskirts forest floor with organic moss, dappled clover & soft dirt nature trail (no city lanes!).
+float2 p = Coord.xy;
+float3 grass = Texture2DSample(Lawn, LawnSampler, p / 340.).rgb;
+float3 mulch = Texture2DSample(Soil, SoilSampler, p / 460.).rgb;
+float patch = Texture2DSample(Soil, SoilSampler, p.yx / 3800.).g;
+float grove = .5 + .26 * sin(p.x * .00042) + .24 * sin(p.y * .00031 + p.x * .0002);
+float3 lush = grass * float3(0.48, 1.15, 0.36);
+float3 deepMoss = grass * float3(0.24, 0.62, 0.22);
+float3 dampSoil = mulch * float3(0.46, 0.42, 0.30);
+float3 turf = lerp(lush, deepMoss, smoothstep(0.32, 0.78, grove));
+turf = lerp(turf, dampSoil, smoothstep(0.72, 1.15, grove + patch * 0.5) * 0.35);
+
+// Replace wide paved side-by-side asphalt lanes with a single narrow natural forest walking trail.
+float offset = min(abs(RouteUV.x), abs(RouteUV.y));
+float trail = 1.0 - smoothstep(140., 280., offset + patch * 90.);
+float3 trailCol = lerp(dampSoil * 1.15, float3(0.36, 0.32, 0.22), 0.35);
+return lerp(turf, trailCol, trail * 0.85);

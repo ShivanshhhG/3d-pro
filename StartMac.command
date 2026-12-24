@@ -12,7 +12,8 @@ fi
 /bin/bash "$build" LastStandEditor Mac Development "-Project=$project" -WaitMutex
 style_stamp=Content/HarborGenerated/.cel-style
 style_inputs=$(cksum Tools/Materials.py Tools/CelShade.usf Tools/HarborInk.usf \
-    Tools/DaySky.usf Tools/Eclipse.usf Tools/Tide.usf Tools/CanopyWind.usf \
+    Tools/DaySky.usf Tools/Eclipse.usf Tools/Tide.usf Tools/CanopyWind.usf Tools/Parkland.usf \
+    Tools/TowerScan.usf Tools/MetroWall.usf Tools/CurtainGlass.usf Tools/Offices.usf \
     Tools/HeatRibbon.usf Tools/EnergyGate.usf Tools/Shockwave.usf Tools/StarSpark.usf \
     Tools/EmberFlame.usf Tools/Wet.usf Tools/HarborScan.usf Tools/AvenueScan.usf)
 market_ready() {

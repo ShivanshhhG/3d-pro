@@ -1,54 +1,57 @@
-// View-relative cloud deck. The second noise sample is a short step toward
-// light 0 so the scalloped, cream-coloured edges follow the actual sun.
+// Realistic Los Santos golden-daylight Rayleigh/Mie atmospheric sky & volumetric cumulus clouds.
 float3 ray = -normalize(EyeRay.xyz);
 float3 key = normalize(SunDir.xyz);
 float up = saturate(ray.z);
-float altitude = sqrt(up);
-float2 skyUV = ray.xy / (up + 0.19);
-float2 wind = Seconds * float2(-0.0095, -0.0034);
-float2 p = skyUV * float2(1.08,1.32) + wind + float2(5.87,2.44);
-float2 lightStep = (key.xy - 0.67 * ray.xy) * 0.13;
+float altitude = pow(up, 0.58);
+float2 skyUV = ray.xy / (up + 0.22);
+float2 wind = Seconds * float2(-0.0085, -0.0028);
+float2 p = skyUV * float2(1.05, 1.28) + wind + float2(5.87, 2.44);
+float2 lightStep = (key.xy - 0.62 * ray.xy) * 0.12;
 float2 cloud = 0.0;
-float gain = 0.55;
-float veil = 0.0;
-[unroll] for (int octave=0; octave<5; ++octave)
+float gain = 0.54;
+float wisps = 0.0;
+[unroll] for (int octave = 0; octave < 6; ++octave)
 {
     float2 value = 0.0;
-    [unroll] for (int k=0; k<2; ++k)
+    [unroll] for (int k = 0; k < 2; ++k)
     {
         float2 uv = p + lightStep * k;
         float2 cell = floor(uv);
         float2 f = frac(uv);
-        f = f*f*(3.0-2.0*f);
-        float4 h = dot(cell,float2(1.0,157.0)) + float4(0.,1.,157.,158.);
-        h = frac(h * .1031);
-        h *= h+33.33;
-        h = frac(h*(h+h));
-        value[k] = lerp(lerp(h.x,h.y,f.x),lerp(h.z,h.w,f.x),f.y);
+        f = f * f * (3.0 - 2.0 * f);
+        float4 h = dot(cell, float2(1.0, 157.0)) + float4(0., 1., 157., 158.);
+        h = frac(h * 0.1031);
+        h *= h + 33.33;
+        h = frac(h * (h + h));
+        value[k] = lerp(lerp(h.x, h.y, f.x), lerp(h.z, h.w, f.x), f.y);
     }
-    cloud += gain*value;
-    veil += gain*abs(value.x-.52);
-    p = float2(1.78*p.x-1.12*p.y,1.12*p.x+1.78*p.y)+13.8-wind*.32;
-    lightStep = float2(1.78*lightStep.x-1.12*lightStep.y,1.12*lightStep.x+1.78*lightStep.y);
-    gain *= .51;
+    cloud += gain * value;
+    if (octave >= 2) wisps += gain * value.x;
+    p = float2(1.76 * p.x - 1.14 * p.y, 1.14 * p.x + 1.76 * p.y) + 13.8 - wind * 0.28;
+    lightStep = float2(1.76 * lightStep.x - 1.14 * lightStep.y, 1.14 * lightStep.x + 1.76 * lightStep.y);
+    gain *= 0.50;
 }
 
-float distanceToSun = length(ray-key);
-float glow = exp(-3.6*distanceToSun);
-float3 horizon = float3(.65,1.01,1.12);
-float3 sky = lerp(horizon,float3(.065,.48,1.03),smoothstep(.05,.73,altitude));
-sky = lerp(sky,float3(.038,.195,.71),smoothstep(.58,1.,altitude));
-sky += float3(1.0,.71,.31)*(.55*glow+1.6*exp(-16.*distanceToSun));
-sky += float3(6.,4.8,2.6)*(1.-smoothstep(.032,.036,distanceToSun));
-sky += float3(.12,.13,.14)*smoothstep(.20,.34,veil);
+float cosTheta = saturate(dot(ray, key));
+float distSun = length(ray - key);
+float mie = pow(cosTheta, 5.0) * 0.62 + exp(-3.5 * distSun) * 0.52;
+float3 zenith = float3(0.042, 0.17, 0.58);
+float3 midSky = float3(0.16, 0.44, 0.84);
+float3 horizon = float3(0.84, 0.86, 0.89);
+float3 sky = lerp(horizon, midSky, smoothstep(0.0, 0.40, altitude));
+sky = lerp(sky, zenith, smoothstep(0.30, 0.96, altitude));
+// Stronger golden coastal Mie scattering & crisp solar bloom disc
+sky += float3(1.12, 0.82, 0.48) * (mie * (0.50 + 0.50 * (1.0 - up)));
+sky += float3(9.0, 7.2, 4.4) * (1.0 - smoothstep(0.020, 0.032, distSun));
+// Delicate high cirrus wisps
+sky += float3(0.16, 0.18, 0.20) * smoothstep(0.38, 0.68, wisps) * smoothstep(0.04, 0.32, up);
 
-float aa = clamp(fwidth(cloud.x),.003,.036);
-float body = smoothstep(.545-aa,.559+aa,cloud.x);
-float crown = smoothstep(-.006-aa,.023+aa,cloud.x-cloud.y+.18*(cloud.x-.61));
-float lining = smoothstep(.025,.10,cloud.x-cloud.y)*(1.-smoothstep(.56,.65,cloud.x));
-float3 shadow = lerp(float3(.35,.55,.96),float3(.76,.93,1.22),smoothstep(.56,.73,cloud.x));
-float3 sunlit = float3(1.67,1.63,1.48)+glow*float3(.83,.49,.24);
-float3 billow = lerp(shadow,sunlit,crown);
-billow += float3(1.05,.79,.39)*lining;
-sky = lerp(sky,billow,body*smoothstep(.005,.14,up));
-return lerp(horizon,sky,smoothstep(-.02,.10,ray.z));
+// Volumetric sunlit cumulus clouds with warm silver lining
+float density = smoothstep(0.47, 0.73, cloud.x);
+float sunShade = smoothstep(-0.08, 0.11, cloud.x - cloud.y + 0.24 * (cloud.x - 0.54));
+float silver = pow(cosTheta, 7.0) * smoothstep(0.05, 0.52, density) * (1.0 - smoothstep(0.52, 0.86, density));
+float3 cloudDark = lerp(float3(0.32, 0.39, 0.52), float3(0.58, 0.66, 0.76), smoothstep(0.50, 0.76, cloud.x));
+float3 cloudLit = float3(1.62, 1.54, 1.42) + mie * float3(0.62, 0.42, 0.20);
+float3 billow = lerp(cloudDark, cloudLit, sunShade) + float3(1.0, 0.86, 0.64) * silver * 0.85;
+sky = lerp(sky, billow, density * smoothstep(0.01, 0.16, up) * 0.94);
+return lerp(horizon, sky, smoothstep(-0.02, 0.08, ray.z));

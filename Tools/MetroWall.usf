@@ -1,26 +1,29 @@
-// Glazed bays, masonry spandrels and recessed shop fronts.
+// Sleek modern glazed bays with brushed metal / concrete spandrels (ZERO terracotta/brick!).
 float z=Coord.z+2020.;
 float plane=abs(Nrm.x)>.5?Coord.x:Coord.y;
 float along=abs(Nrm.x)>.5?Coord.y:Coord.x;
-float style=frac(sin(floor(plane*.1)*.173)*317.);
-float2 uv=float2(along/(style>.5?175.:233.),z/360.);
+float style=frac(sin(floor(plane*.09)*.173)*317.);
+float2 uv=float2(along/(style>.5?172.:224.),z/360.);
 float2 bay=frac(uv);
 float2 room=floor(uv);
 float seed=frac(52.982*frac(dot(room,float2(.06711,.00584))));
 float3 ray=reflect(-ViewDir,Nrm);
-float3 stone=lerp(float3(.48,.195,.105),float3(.18,.25,.32),style);
-float3 glass=lerp(float3(.02,.054,.087),float3(.19,.42,.57),smoothstep(-.57,.42,ray.z));
-glass*=.65+.56*seed;
+float sunGlint=pow(saturate(dot(ray,normalize(float3(-.52,-.48,.70)))),10.);
+
+// Architectural concrete, titanium grey & cool steel blue (zero brown brick!).
+float3 frameMat=lerp(float3(.18,.22,.27),float3(.64,.67,.71),style);
+float3 glass=lerp(float3(.02,.048,.082),float3(.26,.50,.68),smoothstep(-.50,.46,ray.z));
+glass=glass*(.72+.46*seed)+float3(.95,.85,.68)*sunGlint*.34;
 float trim=min(bay.x,1.-bay.x);
 float blind=smoothstep(.83,.98,cos(bay.y*115.));
-if (seed>.79) glass=lerp(float3(.46,.61,.76),float3(1.,.55,.19),seed)*(.86+.13*blind);
+if (seed>.79) glass=lerp(float3(.48,.64,.78),float3(1.,.72,.38),step(.88,seed))*(.82+.15*blind);
 float3 pixel=glass;
-if (trim<.036 || abs(bay.y-.67)<.013) pixel=float3(.028,.04,.06);
-if (trim<.014 || bay.y<.06) pixel=float3(.29,.32,.34);
-if (trim<.042+.09*style || bay.y<.20) pixel=stone*(.78+.19*seed);
+if (trim<.030 || abs(bay.y-.67)<.012) pixel=float3(.032,.044,.060);
+if (trim<.012 || bay.y<.05) pixel=float3(.38,.42,.47);
+if (trim<.038+.06*style || bay.y<.18) pixel=frameMat*(.82+.18*seed);
 if (z<400.) {
-    pixel=trim<.04?stone:glass*.7;
-    if (z>315.) pixel=lerp(float3(.025,.21,.23),float3(.59,.085,.054),style);
-    if (abs(z-320.)<5.) pixel=float3(1.,.69,.22);
+    pixel=trim<.038?frameMat*.80:glass*.72;
+    if (z>315.) pixel=float3(.08,.11,.15);
+    if (abs(z-320.)<5.) pixel=float3(1.,.76,.40);
 }
-return lerp(pixel,stone*.68,smoothstep(.19,.94,length(fwidth(uv))));
+return lerp(pixel,lerp(frameMat*.82,float3(.20,.36,.48),.45),smoothstep(.20,.94,length(fwidth(uv))));

@@ -8,25 +8,48 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "InputCoreTypes.h"
 
-void AHarborPilot::HurtStreet(int32 Id,float Amount)
+void AHarborPilot::HurtStreet(int32 Id,float Amount,const FVector& Impulse)
 {
     auto& Unit=Crowd[Id];
     if (Unit.Life<=0) return;
     Unit.Life=FMath::Max(0.f,Unit.Life-Amount);
     Unit.StopUntil=StreetClock+.38f;
     if (!Unit.Person) Unit.Parked=true;
+    if (Unit.Person && !Impulse.IsNearlyZero())
+    {
+        Unit.KnockVel=Impulse;
+        Unit.bKnockInit=false;
+    }
     for (auto& Other:Crowd)
         if (Other.Person && FVector::DistSquared(Other.Ground,Unit.Ground)<1600.*1600.)
             Other.PanicUntil=StreetClock+5.f;
     if (Unit.Life>0) return;
     Unit.FellAt=StreetClock;
-    if (Unit.Person) return;
+    if (Unit.Person)
+    {
+        if (Unit.KnockVel.IsNearlyZero())
+        {
+            const double Angle=FMath::Fmod(Id*2.39996+StreetClock,2.*PI);
+            Unit.KnockVel=FVector(140.*FMath::Cos(Angle),140.*FMath::Sin(Angle),160.);
+        }
+        Unit.FallFloorZ=Unit.Ground.Z;
+        Unit.FallSpin=(Id%2?1.:-1.)*FMath::Clamp(Unit.KnockVel.Size2D()*.008,1.8,5.5);
+        Unit.FallPitch=0.;
+        Unit.FallRoll=0.;
+        Unit.bKnockInit=true;
+        return;
+    }
     StartBurst(Unit.Ground+FVector(0,0,80));
     for (int32 N=0;N<Crowd.Num();++N)
     {
         if (Crowd[N].Life<=0) continue;
         const double Range=FVector::Dist(Crowd[N].Ground,Unit.Ground);
-        if (Range<510.) HurtStreet(N,float((510.-Range)*.31));
+        if (Range<510.)
+        {
+            const FVector Out=(Crowd[N].Ground-Unit.Ground).GetSafeNormal2D();
+            const double Push=(510.-Range)*1.1;
+            HurtStreet(N,float((510.-Range)*.31),Out*Push+FVector(0,0,Push*0.55));
+        }
     }
 }
 
@@ -54,7 +77,8 @@ bool AHarborPilot::StreetRay(FVector Eye,FVector Direction,float Dt)
     BeamEnd=Eye+Best*Direction;
     SurfaceNormal=-Direction;
     auto& Unit=Crowd[Pick];
-    HurtStreet(Pick,Dt*(Unit.Person?245.f:Unit.Bike?160.f:105.f));
+    HurtStreet(Pick,Dt*(Unit.Person?245.f:Unit.Bike?160.f:105.f),
+        Unit.Person?Direction*260.+FVector(0,0,180.):FVector::ZeroVector);
     StreetPrompt=Unit.Life<=0 ? FString(Unit.Person?TEXT("Down"):TEXT("Vehicle destroyed")) :
         FString::Printf(TEXT("%s   %.0f%%"),Unit.Person?TEXT("Health"):TEXT("Hull"),Unit.Life);
     return true;
@@ -151,8 +175,13 @@ bool AHarborPilot::RideInput(APlayerController* PC,float Dt)
         const bool Crosswise=FMath::Abs(FMath::Sin(FMath::DegreesToRadians(Other.Yaw-ProposedYaw)))>.7;
         if (FMath::Abs(Gap.X)>Vehicle.Half.X+(Crosswise?Other.Half.Y:Other.Half.X) || FMath::Abs(Gap.Y)>Vehicle.Half.Y+(Crosswise?Other.Half.X:Other.Half.Y) ||
             FMath::Abs(Gap.Z)>95. || Gap.Y*DriveSpeed<=0.) continue;
-        if (Other.Person && FMath::Abs(DriveSpeed)>280.)
-            HurtStreet(N,float(FMath::Abs(DriveSpeed)*.15));
+        if (Other.Person && FMath::Abs(DriveSpeed)>120.)
+        {
+            const FVector HitDir=Heading.RotateVector(FVector(FMath::Sign(Gap.X)*0.45,FMath::Sign(DriveSpeed),0.)).GetSafeNormal();
+            const double KnockSpd=FMath::Clamp(FMath::Abs(DriveSpeed)*0.88,240.,780.);
+            const FVector Launch=HitDir*KnockSpd+FVector(0,0,FMath::Clamp(KnockSpd*0.44,150.,340.));
+            HurtStreet(N,FMath::Max(100.f,float(FMath::Abs(DriveSpeed)*.32)),Launch);
+        }
         else
         {
             Blocked=true;

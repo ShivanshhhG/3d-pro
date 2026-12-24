@@ -1,27 +1,24 @@
-// Linear RGB. Keep the low storm sun's azimuth, but lift the painted key so
-// crowns and shoulders stay lit even when the sun is on the horizon.
+// Smooth volumetric GTA-style daylight PBR shading with rich sky/ground bounce & crisp specular.
 float3 n = normalize(SurfaceN.xyz);
 float3 eye = normalize(ToEye.xyz);
-float3 key = normalize(float3(SunDir.xy, max(SunDir.z, 0.56)));
+float3 key = normalize(float3(SunDir.xy, max(SunDir.z, 0.30)));
 float3 base = max(Pigment.rgb, 0.0);
-float facing = dot(n, key);
-float3 halfDir = key + eye;
-float gloss = saturate(dot(n, halfDir) * rsqrt(max(dot(halfDir, halfDir), 0.0001)));
+float ndotl = saturate(dot(n, key));
+float wrap = saturate((dot(n, key) + 0.14) / 1.14);
+float3 halfDir = normalize(key + eye);
+float ndoth = saturate(dot(n, halfDir));
+float ndotv = saturate(dot(n, eye));
 
-// Three terraces. Only the narrow transitions are softened to avoid sparkling
-// when subpixel facets move. The alloy highlight also tracks the camera.
-float light = facing + Sheen * 0.36 * pow(gloss, 12.0);
-float aa = clamp(0.5 * fwidth(light), 0.006, 0.035);
-float mid = smoothstep(-0.12-aa, -0.12+aa, light);
-float sun = smoothstep(0.73-aa, 0.73+aa, light);
-float3 shadeTint = lerp(float3(0.57,0.47,0.86), float3(0.31,0.75,0.78), TealMix);
-float3 bounce = lerp(float3(0.025,0.016,0.054), float3(0.008,0.038,0.047), TealMix);
-float3 shadow = base * shadeTint * 0.49 + bounce;
-float3 body = base * float3(0.74,0.77,0.89) + bounce * 0.82;
-float3 lit = base * float3(1.32,1.04,0.67) + float3(1.0,0.58,0.27) * (0.031 + 0.024*Sheen);
-float3 paint = lerp(lerp(shadow, body, mid), lit, sun);
+// Deeper shadow hemisphere contrast + warm ground bounce for rich 3D volume
+float hemi = n.z * 0.5 + 0.5;
+float3 skyAmb = lerp(float3(0.08, 0.12, 0.18), float3(0.28, 0.42, 0.60), hemi);
+skyAmb = lerp(skyAmb, float3(0.22, 0.34, 0.44), TealMix * 0.35);
+float3 groundBounce = float3(0.18, 0.14, 0.10) * (1.0 - hemi);
 
-// A thin cool reflection on the shadow side and a warm one on the lit side.
-float fresnel = pow(1.0 - saturate(dot(n,eye)), 4.2);
-float3 rimTint = lerp(float3(0.35,0.76,1.0), float3(1.0,0.81,0.49), mid);
-return paint + rimTint * (RimStrength * fresnel);
+float3 sunColor = float3(1.38, 1.20, 0.96);
+float3 diffuse = base * (skyAmb + groundBounce + sunColor * (0.09 + 0.98 * wrap));
+float specPow = lerp(22.0, 68.0, Sheen);
+float spec = pow(ndoth, specPow) * (0.14 + 0.58 * Sheen) * ndotl;
+float fresnel = pow(1.0 - ndotv, 4.2);
+float3 envRefl = lerp(float3(0.22, 0.38, 0.58), float3(1.02, 0.92, 0.78), pow(saturate(dot(reflect(-eye, n), key)), 3.2));
+return diffuse + sunColor * spec + envRefl * (fresnel * (0.08 + 0.38 * max(Sheen, RimStrength)));
